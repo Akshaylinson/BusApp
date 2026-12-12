@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!apps
+!apps/admin-web
+!apps/admin-web/**
+!apps/tracking-web
+!apps/tracking-web/**
+!packages
+!packages/web-ui
+!packages/web-ui/**
+**/node_modules
+**/.next
+**/*.tsbuildinfo

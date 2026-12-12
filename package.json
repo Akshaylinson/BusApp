@@ -1,0 +1,16 @@
+{
+  "name": "codeless-transit",
+  "private": true,
+  "workspaces": [
+    "apps/admin-web",
+    "apps/tracking-web",
+    "packages/web-ui"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=admin-web && npm run build --workspace=tracking-web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

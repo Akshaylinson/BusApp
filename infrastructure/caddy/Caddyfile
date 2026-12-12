@@ -1,0 +1,13 @@
+:80 {
+    @backend path /api/* /ws/* /health/* /docs /docs/* /openapi.json /.well-known/* /webhooks/*
+    handle @backend {
+        reverse_proxy api:8000
+    }
+    @admin path /admin /admin/*
+    handle @admin {
+        reverse_proxy admin-web:3000
+    }
+    handle {
+        reverse_proxy tracking-web:3000
+    }
+}

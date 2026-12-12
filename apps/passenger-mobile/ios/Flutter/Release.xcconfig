@@ -1,0 +1,4 @@
+#include "Generated.xcconfig"
+
+TRANSIT_LINK_HOST=transit.codelessai.in
+TRANSIT_APNS_ENV=production

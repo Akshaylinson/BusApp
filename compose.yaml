@@ -1,0 +1,149 @@
+name: codeless-transit
+x-backend: &backend
+  image: ${TRANSIT_BACKEND_IMAGE:-codeless-transit-backend:local}
+  build: ./backend
+  environment: &env
+    APP_ENV: ${APP_ENV:-development}
+    DEMO_MODE: ${DEMO_MODE:-true}
+    FCM_MODE: ${FCM_MODE:-fake}
+    WHATSAPP_MODE: ${WHATSAPP_MODE:-fake}
+    DATABASE_URL: postgresql+psycopg://transit_app:local-runtime@postgres/transit
+    REDIS_URL: redis://redis:6379/0
+    PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+    ANDROID_PACKAGE_ID: ${ANDROID_PACKAGE_ID:-in.codeless.transit.passenger}
+    ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}
+    IOS_TEAM_ID: ${IOS_TEAM_ID:-}
+    IOS_BUNDLE_ID: ${IOS_BUNDLE_ID:-in.codeless.transit.passenger}
+    ANDROID_STORE_URL: ${ANDROID_STORE_URL:-}
+    IOS_STORE_URL: ${IOS_STORE_URL:-}
+    META_PUBLIC_DISPLAY_NUMBER: ${META_PUBLIC_DISPLAY_NUMBER:-}
+    MAP_STYLE_URL: ${MAP_STYLE_URL:-}
+    WEBSOCKET_CONNECTION_LIMIT: ${WEBSOCKET_CONNECTION_LIMIT:-256}
+    GPS_LIVE_MAX_AGE_SECONDS: ${GPS_LIVE_MAX_AGE_SECONDS:-30}
+    GPS_OFFLINE_SECONDS: ${GPS_OFFLINE_SECONDS:-120}
+    ARRIVAL_THRESHOLD_SECONDS: ${ARRIVAL_THRESHOLD_SECONDS:-300}
+    ALERT_TTL_SECONDS: ${ALERT_TTL_SECONDS:-120}
+  depends_on: &ready
+    seed: {condition: service_completed_successfully}
+    redis: {condition: service_healthy}
+  restart: unless-stopped
+x-web: &web
+  restart: unless-stopped
+  depends_on:
+    api: {condition: service_healthy}
+services:
+  postgres:
+    image: postgis/postgis:16-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: transit
+      POSTGRES_PASSWORD: local-owner
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres/10-runtime.sql:/docker-entrypoint-initdb.d/20-runtime.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d transit"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7.4.7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    restart: unless-stopped
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *backend
+    restart: "no"
+    environment: &owner
+      <<: *env
+      DATABASE_URL: postgresql+psycopg://postgres:local-owner@postgres/transit
+    command: ["alembic","upgrade","head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+  seed:
+    <<: *backend
+    restart: "no"
+    environment: *owner
+    command: ["python","-m","app.scripts.seed"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  api:
+    <<: *backend
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  worker:
+    <<: *backend
+    command: ["celery","-A","app.workers.tasks","worker","-Q","fcm,maintenance","-c","2","-l","INFO"]
+    healthcheck: &workercheck
+      test: ["CMD","python","-c","import socket; from redis import Redis; assert Redis(host='redis').exists('health:worker:'+socket.gethostname())"]
+      interval: 10s
+      timeout: 4s
+      retries: 4
+  whatsapp-worker:
+    <<: *backend
+    command: ["celery","-A","app.workers.tasks","worker","-Q","whatsapp","-c","1","-l","INFO"]
+    healthcheck: *workercheck
+  dispatcher:
+    <<: *backend
+    command: ["python","-m","app.workers.dispatcher"]
+    healthcheck:
+      test: ["CMD","python","-c","from redis import Redis; assert Redis(host='redis').exists('health:dispatcher')"]
+      interval: 10s
+      timeout: 3s
+      retries: 4
+  scheduler:
+    <<: *backend
+    command: ["celery","-A","app.workers.tasks","beat","-s","/tmp/transit-schedule","-l","INFO"]
+    healthcheck:
+      test: ["CMD","python","-c","from redis import Redis; assert Redis(host='redis').exists('health:scheduler')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+  admin-web:
+    <<: *web
+    build: {context: ., dockerfile: infrastructure/web.Dockerfile, args: {APP: admin-web}}
+    healthcheck:
+      test: ["CMD","wget","-qO","/dev/null","http://127.0.0.1:3000/admin"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  tracking-web:
+    <<: *web
+    build: {context: ., dockerfile: infrastructure/web.Dockerfile, args: {APP: tracking-web}}
+    healthcheck:
+      test: ["CMD","wget","-qO","/dev/null","http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  gateway:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports: ["${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"]
+    volumes: [./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro]
+    depends_on:
+      admin-web: {condition: service_healthy}
+      tracking-web: {condition: service_healthy}
+  monitoring:
+    image: prom/prometheus:v3.8.0
+    profiles: [monitoring]
+    volumes: [./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    depends_on:
+      api: {condition: service_healthy}
+  simulator:
+    <<: *backend
+    profiles: [demo]
+    restart: "no"
+    command: ["python","-m","app.scripts.replay"]
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  pgdata:
+  redisdata:

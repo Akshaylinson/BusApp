@@ -1,0 +1,5 @@
+name: transit_models
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.13.0

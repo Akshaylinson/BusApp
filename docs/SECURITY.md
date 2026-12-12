@@ -1,0 +1,8 @@
+# Security boundaries
+
+- Tenant work runs under the non-owner runtime database role with transaction-local scope. Integration tests exercise that role against PostGIS. Staff and session tables also enforce row-level security. A fixed, credential-keyed database function resolves the tenant before login, rotation or authenticated reads. Public discovery uses restricted public views.
+- Passwords use Argon2id. Staff access tokens expire after 30 minutes and refresh tokens rotate within their validity period. Android stores credentials in secure storage. The browser console keeps its staff credentials in memory.
+- The school tracking token is exchanged once, removed from the browser URL and replaced by a short-lived HTTP-only SameSite cookie. HTTPS deployments mark the cookie secure. Revocation ends further HTTP reads and closes the feed on the next entitlement check.
+- Device registration enforces anonymous account ownership and token uniqueness. Public passengers do not grant location permission. Drivers explicitly start location tracking. The server clears coordinates at trip end.
+- Live webhook verification requires a file-mounted application secret. The receiving number selects the conversation context. The inbox stores normalized commands. Structured API logs use route templates and generated request IDs.
+- Production settings require explicit live modes, a dedicated database, HTTPS and demo mode off. Local seed accounts, synthetic secrets and the Compose owner password are development fixtures. Deploy with independent secrets, policies, TLS and retention. Credential rotation and operational recovery are described in [provider setup](PROVIDER_SETUP.md) and [operations](OPERATIONS.md).

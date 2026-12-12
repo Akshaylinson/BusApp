@@ -1,0 +1,9 @@
+{
+  "name": "@transit/web-ui",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./theme.css": "./theme.css",
+    "./client": "./client.tsx"
+  }
+}
