@@ -99,7 +99,7 @@ async def ready():
             version = await one(db, "SELECT version_num FROM alembic_version")
         if (
             not version
-            or version.version_num != "011_school_channels"
+            or version.version_num != "012_gps_processing"
             or not await cache.ping()
         ):
             raise ValueError()

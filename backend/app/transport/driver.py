@@ -1,22 +1,18 @@
-import json
 from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.encoders import jsonable_encoder
 from pydantic import AwareDatetime, BaseModel, Field
-from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.audit.records import record
 from app.core.auth import limit, require
 from app.core.config import settings
-from app.core.db import cache, one, rows, transaction
-from app.notifications.matching import approach_events
+from app.core.db import one, rows, transaction
 from app.transport.contracts import AcceptedLocation, Assignment, Started
-from app.transport.eta import distance_m
-from app.transport.progress import project, visits
+from app.transport.eta import distance_m, sampling_interval
+from app.transport.gps import close_feed, publish
 
 router = APIRouter(prefix="/driver")
 driver = require("driver")
@@ -130,25 +126,6 @@ async def current_session(trip_id: UUID, user=Depends(driver)):
         return {"trip_id": trip.id, "active": trip.ended_at is None}
 
 
-async def publish(trip_id, sequence, snapshot):
-    # A post-commit writer can race a later GPS update or trip end. Fence by sequence.
-    try:
-        await cache.eval(
-            """local prev=redis.call('HGET',KEYS[1],'seq')
-            if prev and tonumber(prev)>=tonumber(ARGV[1]) then return 0 end
-            redis.call('HSET',KEYS[1],'seq',ARGV[1],'snapshot',ARGV[2])
-            redis.call('EXPIRE',KEYS[1],600)
-            redis.call('PUBLISH',KEYS[1],ARGV[1]) return 1""",
-            1,
-            f"trip:{trip_id}",
-            sequence,
-            json.dumps(jsonable_encoder(snapshot)),
-        )
-    except RedisError:
-        # The committed checkpoint remains authoritative. Subscribers resync on heartbeat.
-        pass
-
-
 @router.post("/trips/{trip_id}/location", response_model=AcceptedLocation)
 async def location(trip_id: UUID, gps: Location, user=Depends(driver)):
     await limit("gps:" + str(user.session_id), 90)
@@ -170,55 +147,57 @@ async def location(trip_id: UUID, gps: Location, user=Depends(driver)):
                 > elapsed * 45 + 70
             ):
                 raise HTTPException(422, "Implausible GPS movement")
-        position = await project(db, trip, gps)
-        previous = trip.progress_m or 0
-        matched = (
-            position is not None
-            and position.offset_m <= max(90, gps.accuracy_m * 2.0)
-            and position.progress >= previous - 70
+        # Use the last confirmed route order and physical proximity. Segment
+        # projection and visit detection belong exclusively to the worker.
+        candidates = await rows(
+            db,
+            """
+            SELECT ST_Y(s.point) AS lat,ST_X(s.point) AS lon
+            FROM route_stops rs JOIN stops s ON s.id=rs.stop_id
+            WHERE rs.route_id=:route AND rs.distance_m>:progress
+            AND NOT EXISTS (SELECT 1 FROM stop_visits v WHERE v.trip_id=:trip
+              AND v.occurrence_id=rs.id AND v.arrived_at IS NOT NULL)
+            """,
+            route=trip.route_id,
+            progress=trip.progress_m or 0,
+            trip=trip.id,
         )
-        progress = max(previous, position.progress) if matched else trip.progress_m
-        speed = (
-            (trip.speed_mps * 0.65 + gps.speed_mps * 0.35)
-            if trip.speed_mps is not None
-            else gps.speed_mps
+        near = any(
+            distance_m(gps.latitude, gps.longitude, s.lat, s.lon) <= 300
+            for s in candidates
         )
         await db.execute(
-            text("""UPDATE trips SET sequence=:seq, recorded_at=:at,latitude=:lat,longitude=:lon,
-            progress_m=:progress,speed_mps=:speed,matched=:matched,
-            last_matched_at=CASE WHEN :matched THEN :at ELSE last_matched_at END WHERE id=:id"""),
+            text("""UPDATE trips SET sequence=:seq,recorded_at=:at,
+            latitude=:lat,longitude=:lon,matched=false WHERE id=:id"""),
             {
                 "seq": gps.sequence,
                 "at": gps.recorded_at,
                 "lat": gps.latitude,
                 "lon": gps.longitude,
-                "progress": progress,
-                "speed": speed,
-                "matched": matched,
-                "id": trip_id,
+                "id": trip.id,
             },
         )
-        near = False
-        if matched:
-            stops = await rows(
-                db,
-                "SELECT id,distance_m FROM route_stops WHERE route_id=:r ORDER BY sequence",
-                r=trip.route_id,
-            )
-            near = any(0 < s.distance_m - progress < 500 for s in stops)
-            await visits(db, trip, gps, progress)
-            await approach_events(db, trip, stops, progress, speed, gps.recorded_at)
-    snapshot = {**gps.model_dump(), "progress_m": progress, "matched": matched}
-    await publish(trip_id, gps.sequence, snapshot)
+        await db.execute(
+            text("""INSERT INTO gps_pending(tenant_id,trip_id,sequence,packet)
+            VALUES(:tenant,:id,:seq,CAST(:packet AS jsonb))"""),
+            {
+                "tenant": trip.tenant_id,
+                "id": trip.id,
+                "seq": gps.sequence,
+                "packet": gps.model_dump_json(),
+            },
+        )
+    await publish(trip, gps)
     return {
-        "interval_seconds": 30 if gps.speed_mps < 0.6 else 5 if near else 10,
+        "interval_seconds": sampling_interval(gps.speed_mps, near),
         "sequence": gps.sequence,
-        "matched": matched,
-        "progress_m": progress,
+        "matched": None,
+        "progress_m": trip.progress_m,
     }
 
 
 async def finish(db, trip_id, state):
+    await db.execute(text("DELETE FROM gps_pending WHERE trip_id=:id"), {"id": trip_id})
     await db.execute(
         text("""UPDATE trips SET ended_at=now(),final_state=:state,latitude=NULL,longitude=NULL,
         progress_m=NULL,matched=false,recorded_at=NULL,last_matched_at=NULL WHERE id=:id"""),
@@ -250,7 +229,7 @@ async def end(trip_id: UUID, user=Depends(driver)):
         if not trip.ended_at:
             await finish(db, trip_id, "COMPLETED")
             await record(db, user, "trip.ended", trip_id)
-    await publish(trip_id, 2**53, {"ended": True})
+    await close_feed(trip_id, trip.vehicle_id)
     return {"state": "COMPLETED"}
 
 

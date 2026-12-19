@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
 import 'dart:math';
 
 import 'package:app_links/app_links.dart';
@@ -11,6 +11,7 @@ import 'school_home.dart';
 import 'regular_editor.dart';
 import 'journey_cache.dart';
 import 'live_map.dart';
+import 'trip_feed.dart';
 import 'scan.dart';
 
 import 'package:flutter/material.dart';
@@ -40,9 +41,8 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
   late JourneyCache cache;
   List<Map<String, Object?>> pending = [];
   Database? db;
-  WebSocket? socket;
-  Timer? reconnect;
-  int generation = 0;
+  TripFeed? feed;
+  bool reconnecting = false;
   List<Json> stops = [], services = [], journeys = [];
   String? pickup, dest, tripId, occ;
   Json? selected, snapshot;
@@ -172,29 +172,18 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
     await storage.write(key: 'passenger', value: api.token);
   }
 
-  Future<void> showTrip(String id) async {
+  void showTrip(String id) {
+    if (!mounted) return;
     disconnect();
-    try {
-      final data = await api.request('/public/trips/$id/status');
-      if (!mounted) return;
-      setState(() {
-        tripId = id;
-        selected = {'public_ref': data['public_ref'], 'name': data['route']};
-        snapshot = data;
-        tab = 2;
-      });
-      unawaited(connect());
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          tab = 2;
-          tripId = null;
-          snapshot = null;
-          selected = null;
-          message = e.toString();
-        });
-      }
-    }
+    setState(() {
+      tripId = id;
+      selected = null;
+      snapshot = null;
+      occ = null;
+      tab = 2;
+      message = '';
+    });
+    connect();
   }
 
   Future<String> installation() async {
@@ -307,6 +296,7 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
           t('Regular journey', 'പതിവ് യാത്ര'),
     );
     pending = await cache.pending();
+    disconnect();
     tab = 1;
     await syncEdits();
   }
@@ -357,53 +347,33 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
   }
 
   void disconnect() {
-    generation++;
-    reconnect?.cancel();
-    socket?.close();
-    socket = null;
+    feed?.dispose();
+    feed = null;
+    reconnecting = false;
+    snapshot = null;
   }
 
-  Future<void> connect() async {
+  void connect() {
     disconnect();
-    final version = generation;
-    if (tripId == null || tab != 2 || !foreground) return;
-    try {
-      final uri = Uri.parse(api.base);
-      final s = await WebSocket.connect(
-        uri
-            .replace(
-              scheme: uri.scheme == 'https' ? 'wss' : 'ws',
-              path: '/ws/public/trips/$tripId',
-              query: null,
-            )
-            .toString(),
-      ).timeout(const Duration(seconds: 8));
-      if (!mounted || version != generation) {
-        await s.close();
-        return;
-      }
-      socket = s;
-      await for (final event in s) {
-        if (!mounted || version != generation) return;
-        setState(() {
-          snapshot = jsonDecode(event);
-          message = '';
-        });
-      }
-    } catch (e) {
-      if (mounted && version == generation) {
-        setState(() => message = e.toString());
-      }
-    }
-    if (mounted && version == generation) {
-      setState(() => snapshot = null);
-      reconnect = Timer(const Duration(seconds: 4), () {
-        run(() => selectBus(selected!));
+    final id = tripId;
+    if (!mounted || id == null || tab != 2 || !foreground) return;
+    feed = TripFeed(api, id, (data, retrying, ended) {
+      if (!mounted) return;
+      setState(() {
+        snapshot = data;
+        reconnecting = retrying;
+        if (ended) {
+          tripId = null;
+          message = t('Trip ended or unavailable.', 'യാത്ര അവസാനിച്ചു.');
+        } else if (data != null) {
+          selected = {'public_ref': data['public_ref'], 'name': data['route']};
+        }
       });
-    }
+    })..start();
   }
 
   Future<void> selectBus(Json service) async {
+    tripId = null;
     disconnect();
     selected = service;
     snapshot = null;
@@ -415,8 +385,7 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
       message = t('No active trip.', 'സജീവ യാത്രയില്ല.');
       return;
     }
-    snapshot = await api.request('/public/trips/$tripId/status');
-    unawaited(connect());
+    connect();
   }
 
   void selectTab(int value) {
@@ -426,7 +395,9 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
       tab = value;
       message = '';
     });
-    if (value == 2 && selected != null) {
+    if (value == 2 && tripId != null) {
+      connect();
+    } else if (value == 2 && selected != null) {
       run(() => selectBus(selected!));
     }
     if (value == 1) {
@@ -474,6 +445,7 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
       t('Track journey', 'ട്രാക്കിംഗ്'),
       t('Settings', 'ക്രമീകരണങ്ങൾ'),
     ];
+    final position = snapshot?['position'];
     final stations = List<Json>.from(snapshot?['stops'] ?? []);
     final upcoming = stations.where((s) => s['passed'] != true).toList();
     if (!upcoming.any((s) => s['id'] == occ)) occ = null;
@@ -654,7 +626,14 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
                 ),
             ],
             if (tab == 2) ...[
-              if (selected == null)
+              if (reconnecting)
+                Text(
+                  t(
+                    'Reconnecting · Live updates paused',
+                    'വീണ്ടും ബന്ധിപ്പിക്കുന്നു · തത്സമയ വിവരങ്ങൾ ലഭ്യമല്ല',
+                  ),
+                ),
+              if (selected == null && tripId == null)
                 Text(
                   t(
                     'Select a bus to track its trip.',
@@ -667,15 +646,22 @@ class _PassengerState extends State<PassengerHome> with WidgetsBindingObserver {
                 Text(
                   "${snapshot!['status']} · ${snapshot!['last_updated_at'] ?? t('Awaiting GPS', 'GPS കാത്തിരിക്കുന്നു')}",
                 ),
+                if (snapshot!['stale'] == true)
+                  Text(
+                    t(
+                      'Delayed GPS · Last reported position',
+                      'GPS വൈകുന്നു · അവസാനം ലഭിച്ച സ്ഥാനം',
+                    ),
+                  ),
                 if (const String.fromEnvironment('MAP_STYLE_URL').isNotEmpty &&
-                    snapshot!['latitude'] != null)
+                    position != null)
                   SizedBox(
                     height: 230,
                     child: TripMap(
                       route: snapshot!['coordinates'],
                       position: LatLng(
-                        snapshot!['latitude'],
-                        snapshot!['longitude'],
+                        position['latitude'],
+                        position['longitude'],
                       ),
                       key: ValueKey(tripId),
                     ),

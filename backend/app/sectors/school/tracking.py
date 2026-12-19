@@ -19,7 +19,7 @@ from app.core.config import settings
 from app.core.db import cache, one, scope, transaction
 from app.core.monitoring import ws_count
 from app.realtime.capacity import connection_slot
-from app.transport.eta import eta_seconds, freshness
+from app.transport.eta import eta_seconds, freshness, visible_position
 
 router = APIRouter(prefix="/school/tracking")
 ws_router = APIRouter()
@@ -136,11 +136,10 @@ async def projection(trip, session, tenant=None, occurrence=None, response=None)
                 "stop_ml",
                 "occurrence_id",
                 "version",
-                "latitude",
-                "longitude",
                 "last_updated_at",
             )
         } | {
+            **visible_position(health, row.latitude, row.longitude),
             "status": health,
             "eta_seconds": eta_seconds(row.distance_m, row.progress_m, row.speed_mps)
             if row.matched and health == "LIVE" and row.distance_m > row.progress_m

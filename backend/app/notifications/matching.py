@@ -45,12 +45,16 @@ async def enqueue_current(db, service_id, *, owner=None, wa_recipient=None):
     from app.core.db import rows
     from app.transport.eta import freshness
 
+    # While a raw fix awaits projection, use the last confirmed estimate
+    # only to queue the job. Delivery waits and rechecks the latest match.
     events = await rows(
         db,
-        """SELECT e.id,e.tenant_id,e.trip_id,e.occurrence_id,tr.recorded_at,tr.progress_m,tr.speed_mps,s.distance_m,
+        """SELECT e.id,e.tenant_id,e.trip_id,e.occurrence_id,tr.last_matched_at AS recorded_at,tr.progress_m,tr.speed_mps,s.distance_m,
         (SELECT count(*) FROM route_stops p WHERE p.route_id=tr.route_id AND p.sequence<s.sequence AND p.distance_m>tr.progress_m) intervening
         FROM trips tr JOIN stop_events e ON e.trip_id=tr.id JOIN route_stops s ON s.id=e.occurrence_id
-        WHERE tr.service_id=:s AND tr.ended_at IS NULL AND tr.matched AND tr.progress_m<s.distance_m FOR UPDATE OF tr""",
+        WHERE tr.service_id=:s AND tr.ended_at IS NULL AND tr.progress_m<s.distance_m
+        AND (tr.matched OR EXISTS (SELECT 1 FROM gps_pending gp WHERE gp.trip_id=tr.id AND gp.sequence=tr.sequence))
+        FOR UPDATE OF tr""",
         s=service_id,
     )
     for event in events:

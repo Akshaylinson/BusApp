@@ -120,6 +120,10 @@ def run(school=False):
                 origin.replace("http", "ws", 1) + f"/ws/public/trips/{trip}"
             ) as ws:
                 snapshot = json.loads(ws.recv(timeout=5))
+                for _ in range(5):
+                    if snapshot["confidence"] == "estimated":
+                        break
+                    snapshot = json.loads(ws.recv(timeout=5))
                 assert (
                     snapshot["status"] == "LIVE"
                     and snapshot["stops"][1]["eta_seconds"] > 0

@@ -16,6 +16,7 @@ dependencies:
   geolocator: ^14.0.2
   battery_plus: ^7.1.2
 dev_dependencies:
+  sqflite_common_ffi: ^2.4.8
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

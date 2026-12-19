@@ -1,6 +1,7 @@
 """A worker outage spanning a restart must never deliver an expired arrival alert."""
 
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -46,6 +47,12 @@ def prepare():
         )
     )
     gps(driver, trip, 1)
+    for _ in range(100):
+        if checked(p.get(f"/public/trips/{trip}/status"))["confidence"] == "estimated":
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("GPS worker did not process checkpoint")
     with engine.begin() as db:
         db.execute(text("SELECT set_config('transit.tenant',:t,true)"), {"t": TENANT})
         job = db.execute(

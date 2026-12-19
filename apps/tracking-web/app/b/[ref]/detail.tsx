@@ -166,6 +166,11 @@ export default function Detail({
             {bus.trip_id && links?.demo && (
               <DemoReminder reference={reference} lang={lang} />
             )}
+            {trip?.stale && (
+              <p role="status">
+                {t("Delayed GPS · Showing the last reported position.", "GPS വൈകുന്നു · അവസാനം ലഭിച്ച സ്ഥാനമാണ് കാണിക്കുന്നത്.")}
+              </p>
+            )}
             {trip && links?.map_style && (
               <LiveMap
                 style={links.map_style}

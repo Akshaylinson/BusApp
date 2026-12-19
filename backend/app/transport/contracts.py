@@ -24,9 +24,9 @@ class Started(BaseModel):
 
 
 class AcceptedLocation(BaseModel):
-    interval_seconds: int = 10
+    interval_seconds: Literal[5, 10, 30]
     sequence: int
-    matched: bool
+    matched: bool | None
     progress_m: float | None
 
 
@@ -85,7 +85,14 @@ class PublicVehicle(BaseModel):
     trip_id: UUID | None
 
 
+class Position(BaseModel):
+    latitude: float
+    longitude: float
+
+
 class LiveTrip(BaseModel):
+    position: Position | None
+    stale: bool
     trip_id: UUID
     label: str
     route: str

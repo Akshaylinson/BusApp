@@ -374,7 +374,12 @@ POST /api/v1/driver/trips/{trip_id}/location
 
 The backend validates the driver, trip, timestamp and GPS quality before accepting the update.
 
-The latest position is stored in Redis. We do not need to permanently store every GPS coordinate in PostgreSQL.
+The API commits the raw checkpoint and a tenant-scoped recovery row, writes the expiring vehicle position to Redis, publishes to the trip channel and appends to gps:processing. The response recommends 5 seconds within 300 m of an upcoming stop. Elsewhere it recommends 10 seconds above 2 m/s and 30 seconds at lower speeds, including 2 m/s.
+
+The GPS worker processes each trip in sequence, updates route progress and visits, creates eligible approach alerts and removes the recovery row. A second signal refreshes the ETA. Public tracking applies only to private operators. School views require authorization. Delayed snapshots flag the last known position as stale. Offline snapshots omit coordinates by returning null.
+
+The passenger map interpolates between fixes at 100 ms intervals. The public trip socket provides updates while the view is open. One REST snapshot per interruption bridges reconnect attempts with exponential backoff capped at 30 seconds.
+
 8.3 Fixed-route ETA calculation
 We do not need AI, expensive real-time routing APIs or complex navigation algorithms.
 
@@ -742,7 +747,7 @@ POST	/api/v1/passengers/journeys	Save regular or temporary journey
 PATCH	/api/v1/passengers/journeys/{id}	Change preferences
 DELETE	/api/v1/passengers/journeys/{id}	Remove subscription
 GET/POST	/webhooks/whatsapp	Meta verification and incoming events
-WebSocket	/ws/trips/{id}	Authorized live location stream
+WebSocket	/ws/public/trips/{trip_id}	Private operator live location stream
 
 Public endpoints must expose only private bus information. School tracking endpoints require separate guardian or school authorization.
 
@@ -958,7 +963,7 @@ The backup storage must not exist only on the same VPS.
 Phase 2 — Separate operational services
 As schools and private operators increase, separate the API servers, database, Redis and notification workers.
 Phase 3 — Horizontal scaling
-When traffic requires it, introduce multiple API replicas, dedicated GPS processing workers, WebSocket gateways, partitioned telemetry storage and independently scalable notification workers.
+When traffic requires it, introduce multiple API replicas, additional GPS processing workers, WebSocket gateways, partitioned telemetry storage and independently scalable notification workers.
 Future horizontally scaled deployment using the same modular business architecture.
 There is no need to build this distributed infrastructure immediately. Scaling should follow actual measurements.
 19. GPS infrastructure capacity calculator

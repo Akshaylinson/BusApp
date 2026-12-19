@@ -9,7 +9,7 @@ export GATEWAY_BIND=127.0.0.1
 export GATEWAY_PORT=0
 finish() {
     rc=$?
-    if (( rc != 0 )); then docker compose logs --tail=35 api dispatcher dispatcher-2 worker whatsapp-worker; fi
+    if (( rc != 0 )); then docker compose logs --tail=35 api dispatcher dispatcher-2 worker gps-worker whatsapp-worker; fi
     docker compose down --volumes --remove-orphans --rmi local
     if docker image inspect "$TRANSIT_BACKEND_IMAGE" >/dev/null 2>&1; then docker image rm "$TRANSIT_BACKEND_IMAGE" >/dev/null; fi
 }
@@ -61,3 +61,7 @@ docker compose run --rm --no-deps api python -m tests.scenario_recovery prepare
 docker compose restart redis api dispatcher
 docker compose up -d --wait --wait-timeout 150 --no-build
 docker compose run --rm --no-deps api python -m tests.scenario_recovery verify
+docker compose stop gps-worker
+docker compose run --rm --no-deps api python -m tests.scenario_gps prepare
+docker compose start gps-worker
+docker compose run --rm --no-deps api python -m tests.scenario_gps verify

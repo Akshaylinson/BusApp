@@ -293,18 +293,21 @@ async def links():
 
 @router.post("/admin/trips/{identifier}/cancel")
 async def cancel_trip(identifier: UUID, user=Depends(admin)):
-    from app.transport.driver import finish, publish
+    from app.transport.driver import finish
+    from app.transport.gps import close_feed
 
     async with transaction(user.tenant_id) as db:
         trip = await one(
-            db, "SELECT id,ended_at FROM trips WHERE id=:id FOR UPDATE", id=identifier
+            db,
+            "SELECT id,ended_at,vehicle_id FROM trips WHERE id=:id FOR UPDATE",
+            id=identifier,
         )
         if not trip:
             raise HTTPException(404, "Trip unavailable")
         if not trip.ended_at:
             await finish(db, identifier, "CANCELLED")
             await record(db, user, "trip.cancelled", identifier)
-    await publish(identifier, 2**53, {"ended": True})
+    await close_feed(identifier, trip.vehicle_id)
     return {"state": "CANCELLED"}
 
 

@@ -4072,15 +4072,26 @@
         "properties": {
           "interval_seconds": {
             "type": "integer",
-            "title": "Interval Seconds",
-            "default": 10
+            "enum": [
+              5,
+              10,
+              30
+            ],
+            "title": "Interval Seconds"
           },
           "sequence": {
             "type": "integer",
             "title": "Sequence"
           },
           "matched": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Matched"
           },
           "progress_m": {
@@ -4097,6 +4108,7 @@
         },
         "type": "object",
         "required": [
+          "interval_seconds",
           "sequence",
           "matched",
           "progress_m"
@@ -4711,6 +4723,20 @@
       },
       "LiveTrip": {
         "properties": {
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
           "trip_id": {
             "type": "string",
             "format": "uuid",
@@ -4811,6 +4837,8 @@
         },
         "type": "object",
         "required": [
+          "position",
+          "stale",
           "trip_id",
           "label",
           "route",
@@ -4990,6 +5018,24 @@
           "period_end"
         ],
         "title": "Plan"
+      },
+      "Position": {
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          }
+        },
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "Position"
       },
       "Provision": {
         "properties": {

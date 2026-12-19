@@ -12,3 +12,9 @@ The synthetic journeys test service-day skip/confirmation, late subscriptions in
 ## Device and deployment acceptance
 
 Use consented test accounts and a separate staging environment. Run a recorded route while checking Android foreground service status and battery. For passenger push, test minimized, terminated, foreground, force-stopped, offline and permission-denied states on real Android and iOS. Check late notifications and deep links after the bus ends. Record device model, OS, timestamps for send/receipt/display and whether a duplicate appeared. Repeat school revocation, restore and provider failure drills in staging. Track unresolved requirements in [implementation status](IMPLEMENTATION_STATUS.md).
+
+## Two-stage GPS and client tracking
+
+`make smoke` runs `tests.scenario_gps` with synthetic packets and fake providers. It stops the GPS consumer, checks raw tracking and sampling, leaves messages with an abandoned consumer and restarts the service. It checks eventual ETA, delayed and offline snapshots over both transports and cleanup on cancellation.
+
+Run `flutter analyze` and `flutter test` in both mobile apps. For field validation, configure `MAP_STYLE_URL`, follow a simulated trip and verify marker motion at different sampling intervals. Interrupt connectivity, restore it and switch tabs. Check that the marker disappears when offline, a delayed warning appears for stale fixes and leaving the view closes the socket.

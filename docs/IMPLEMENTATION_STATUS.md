@@ -11,6 +11,12 @@ Local development build, 19 December 2026. All acceptance exercises use syntheti
 | Messaging and billing | Separate delivery queues, per-recipient outcomes, expiry, durable leases, rate limiting, Retry-After handling, encrypted live device tokens, fake receipts, WhatsApp status updates, plan and usage export, statement reconciliation, budget warning. | Live provider batching/rate behavior under sustained load and reconciliation against an actual invoice. A budget warning informs administrators; it does not stop safety-related alerts. |
 | Operations | Readiness, internal Prometheus, correlated request logs, queue and GPS age, scheduler heartbeat, local dump/restore, optional GPG-encrypted export and synthetic load probe. | Off-host backup scheduling, production alerting, long-run capacity, ETA-error measurements against real stop arrivals and operational sign-off. |
 
+## Live tracking update
+
+The synthetic GPS drill pauses the processing worker and checks 30, 10 and 5 second recommendations, immediate raw WebSocket updates and vehicle key expiry settings. After restart it checks abandoned stream work, ETA recovery, stale warnings and null offline coordinates on REST and WebSocket. API acknowledgments now return a null `matched` and prior confirmed progress until the worker completes. See [operations](OPERATIONS.md) for revision 012.
+
+Flutter tests exercise the tracker through SQLite, interpolation and retargeting, socket cancellation, a silent connection, capped retry delays and late fallback responses. MapLibre rendering with a configured `MAP_STYLE_URL`, battery use and sustained fleet load still need field verification.
+
 ## School delivery update
 
 See [school delivery and rollout](SCHOOL_DELIVERY.md) before upgrading. An isolated upgrade from seeded revision 010 to 011 verified that existing schools default to app mode without a number. The migration retires active shared links. The synthetic exercise uses a verified guardian, isolated school numbers, a single-use pairing code, one registered device, fake FCM and authorized WebSockets. A channel switch rejects the previous app session. Live delivery, custom artwork, iOS compilation and physical-device behavior remain release checks.
@@ -21,9 +27,9 @@ The isolated stack stopped the elected dispatcher and processed fake FCM and Wha
 
 | Check | Result |
 |---|---|
-| Backend | 22 tests passed against the running API, PostgreSQL/PostGIS and Redis. Coverage includes non-owner staff/session isolation and progress recovery on closely spaced parallel roads. |
+| Backend | 29 tests passed against the running API, PostgreSQL/PostGIS and Redis. Coverage includes non-owner staff/session isolation and progress recovery on closely spaced parallel roads. |
 | Web | Both production-mode web builds and TypeScript checks passed. All five Chromium scenarios passed, including a forced billing disconnect during school sign-in and an operator importing a route revision. The school and platform cases check access to delivery controls. |
-| Mobile | Flutter analysis and tests passed for both apps. Three driver tests and three passenger tests passed. The driver, private passenger and branded Hillview Android debug APKs compiled. The branded package and display name were checked with aapt. |
+| Mobile | Flutter analysis and tests passed for both apps. Four driver tests and eight passenger tests passed. The driver, private passenger and branded Hillview Android debug APKs compiled. The branded package and display name were checked with aapt. |
 | Recovery | The clean-stack drill restored the baseline receipts and exercised an FCM worker outage on an active trip. A separate GPG exercise encrypted a streamed dump, decrypted it and verified the PostgreSQL archive contained the outbox. |
 
 ## Acceptance evidence
@@ -38,13 +44,18 @@ The isolated stack stopped the elected dispatcher and processed fake FCM and Wha
 
 The development host had an Intel Core i5-1235U, 12 logical CPUs and 14 GiB RAM. One API process served six concurrent search/status readers alongside GPS, one WebSocket and three local FCM recipients. The probe ran against a disposable Compose project.
 
-| Operation | Samples | p50 | p95 | p99 |
-|---|---:|---:|---:|---:|
-| Search and status HTTP | 60 | 14.7 ms | 29.8 ms | 52.3 ms |
-| GPS submission to WebSocket update | 6 | 24.2 ms | 46.6 ms | 46.6 ms |
-| Stop event to fake worker acceptance | 3 | 229.0 ms | 229.3 ms | 229.3 ms |
+Two isolated smoke runs measured the two-stage GPS pipeline. Android debug builds ran concurrently during the second probe. The second run also included a change to late subscription handling while a match is pending. The small samples and differing workloads prevent attributing the timing difference to a single cause.
 
-The probe observed 0 request failures and a peak of 13 PostgreSQL client connections out of 100. Sustained saturation and production device delivery remain unmeasured.
+| Run | Operation | Samples | p50 | p95 | p99 |
+|---|---|---:|---:|---:|---:|
+| First | Search and status HTTP | 60 | 32.9 ms | 93.0 ms | 95.4 ms |
+| First | GPS submission to WebSocket update | 6 | 32.8 ms | 111.2 ms | 111.2 ms |
+| First | Stop event to fake worker acceptance | 3 | 297.2 ms | 297.5 ms | 297.5 ms |
+| During builds | Search and status HTTP | 60 | 149.4 ms | 268.1 ms | 319.9 ms |
+| During builds | GPS submission to WebSocket update | 6 | 167.5 ms | 457.1 ms | 457.1 ms |
+| During builds | Stop event to fake worker acceptance | 3 | 2002.1 ms | 2002.4 ms | 2002.4 ms |
+
+Both probes observed zero request failures. Peak PostgreSQL client connections were 14 and 15 respectively out of 100. Sustained saturation and production device delivery remain unmeasured.
 
 ## Operating assumptions and release gates
 

@@ -110,6 +110,8 @@ export type Service = {
   trip_id: string | null;
 };
 export type Trip = {
+  stale: boolean;
+  position: { latitude: number; longitude: number } | null;
   coordinates:[number,number][];
   route: string;
   label: string;

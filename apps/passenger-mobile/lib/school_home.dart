@@ -268,6 +268,13 @@ class _SchoolState extends State<SchoolHome> with WidgetsBindingObserver {
                   point['status'],
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
+                if (point['stale'] == true)
+                  Text(
+                    t(
+                      'Delayed GPS · Last reported position',
+                      'GPS വൈകുന്നു · അവസാനം ലഭിച്ച സ്ഥാനം',
+                    ),
+                  ),
                 if (eta != null)
                   Text('~${(eta / 60).ceil()} ${t("min", "മിനിറ്റ്")}'),
                 if (point['latitude'] != null &&

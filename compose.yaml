@@ -87,6 +87,14 @@ services:
       interval: 10s
       timeout: 4s
       retries: 4
+  gps-worker:
+    <<: *backend
+    command: ["python","-m","app.workers.gps"]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; from redis import Redis; assert Redis(host='redis').exists('health:gps:'+socket.gethostname())"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
   whatsapp-worker:
     <<: *backend
     command: ["celery","-A","app.workers.tasks","worker","-Q","whatsapp","-c","1","-l","INFO"]

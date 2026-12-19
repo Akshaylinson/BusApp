@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.core.db import one, rows, scope, transaction
 from app.transport.contracts import LiveTrip, PublicService, PublicStop, PublicVehicle
 from app.transport.driver import ELIGIBLE, TODAY
-from app.transport.eta import eta_seconds, freshness
+from app.transport.eta import eta_seconds, freshness, visible_position
 
 router = APIRouter(prefix="/public")
 
@@ -152,8 +152,7 @@ async def status(trip_id: UUID):
             "public_ref": trip.public_ref,
             "version": trip.sequence,
             "last_updated_at": trip.recorded_at,
-            "latitude": trip.latitude,
-            "longitude": trip.longitude,
+            **visible_position(state, trip.latitude, trip.longitude),
             "stops": stations,
         }
 

@@ -24,3 +24,11 @@ gpg --decrypt "$ENCRYPTED_BACKUP_FILE" | docker compose exec -T postgres pg_rest
 Run `make smoke` to exercise the restore drill and check both channel receipts using disposable fixtures. For deployment, schedule encrypted exports to independent storage and test recovery with the appropriate encryption keys. Record recovery time and the maximum acceptable data loss with the institution. Rolling a database back loses subsequent writes. Pause senders during disaster recovery and reconcile outstanding jobs with provider records before enabling live delivery.
 
 The scheduler prunes expired one-time journeys after five days, expired tracking grants and conversation sessions, old chatbot replies and webhook receipts. Account deletion and guardian revocation disable future access immediately. Expired data in archives ages out on the independently configured backup retention schedule. The default Compose project shares a single host across all services.
+
+## GPS processing and recovery
+
+Upgrade the API and workers together. Back up the database and apply Alembic through `012_gps_processing` before accepting uploads. Compose runs the migration and starts `gps-worker` with the backend image. Verify `docker compose ps gps-worker` and inspect `docker compose logs --tail=100 gps-worker`. API readiness alone does not verify ETA processing.
+
+The API publishes raw updates to `trip:{trip_id}` and sets `vehicle:{vehicle_id}:location` to expire at the fix timestamp plus the offline age. The driver sees the sampling interval immediately. A pending match has unknown confidence. The worker publishes again after processing. Delivery waits for the current fix and rechecks eligibility and expiry.
+
+Use `docker compose exec -T redis redis-cli XINFO GROUPS gps:processing` to check lag and pending counts for `gps-workers`. The stream is capped at 10,000 entries. Consumers reclaim idle work after five seconds. A tenant-scoped sweep also finds committed `gps_pending` rows older than five seconds if Redis lost the handoff or trimmed the entry. Processing removes rows on commit. Trip closure clears remaining work. During an outage, monitor database storage as pending rows can accumulate. Restore worker health before investigating individual alerts. Avoid deleting pending work manually.
