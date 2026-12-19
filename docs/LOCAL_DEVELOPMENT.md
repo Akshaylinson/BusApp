@@ -57,4 +57,4 @@ For Android builds install SDK 37 and JDK 21 or newer. If Flutter selects an old
 
 ## Provider development
 
-Use the built-in fake modes. Public vehicle links have a demo conversation control during an active trip. School flows use the signed webhook and synthetic guardian records exercised by `make smoke`. An external provider account is unnecessary for local development. See [provider setup](PROVIDER_SETUP.md) for separate live adapter configuration and [operations](OPERATIONS.md) for monitoring and recovery.
+Use the built-in fake modes. Public vehicle links have a demo conversation control during an active trip. School flows use the signed webhook, app pairing and synthetic guardian records exercised by `make smoke`. Follow the [school setup guide](SCHOOL_DELIVERY.md) for the branded app build and dedicated number settings. An external provider account is unnecessary for local development. See [provider setup](PROVIDER_SETUP.md) for separate live adapter configuration and [operations](OPERATIONS.md) for monitoring and recovery.

@@ -681,6 +681,350 @@
         }
       }
     },
+    "/api/v1/platform/tenants/{tenant}/delivery": {
+      "put": {
+        "summary": "Provision",
+        "operationId": "provision_api_v1_platform_tenants__tenant__delivery_put",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Provision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/school/delivery": {
+      "get": {
+        "summary": "Current",
+        "operationId": "current_api_v1_school_delivery_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Select",
+        "operationId": "select_api_v1_school_delivery_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/school/guardians/{guardian}/pair": {
+      "post": {
+        "summary": "Issue",
+        "operationId": "issue_api_v1_school_guardians__guardian__pair_post",
+        "parameters": [
+          {
+            "name": "guardian",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Guardian"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/school/app/{tenant}/pair": {
+      "post": {
+        "summary": "Pair",
+        "operationId": "pair_api_v1_school_app__tenant__pair_post",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pair"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/school/app/{tenant}/device": {
+      "put": {
+        "summary": "Register",
+        "operationId": "register_api_v1_school_app__tenant__device_put",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__sectors__school__channels__Device"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/school/app/{tenant}/trips": {
+      "get": {
+        "summary": "Active",
+        "operationId": "active_api_v1_school_app__tenant__trips_get",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tenant"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/school/tracking/exchange": {
       "post": {
         "summary": "Exchange",
@@ -1493,7 +1837,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Device"
+                "$ref": "#/components/schemas/app__sectors__private_bus__passengers__Device"
               }
             }
           }
@@ -3947,27 +4291,6 @@
         ],
         "title": "Create"
       },
-      "Device": {
-        "properties": {
-          "installation_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Installation Id"
-          },
-          "fcm_token": {
-            "type": "string",
-            "maxLength": 4096,
-            "minLength": 4,
-            "title": "Fcm Token"
-          }
-        },
-        "type": "object",
-        "required": [
-          "installation_id",
-          "fcm_token"
-        ],
-        "title": "Device"
-      },
       "Driver": {
         "properties": {
           "login": {
@@ -4602,6 +4925,21 @@
         ],
         "title": "Message"
       },
+      "Pair": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 24,
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "Pair"
+      },
       "Plan": {
         "properties": {
           "plan_name": {
@@ -4652,6 +4990,35 @@
           "period_end"
         ],
         "title": "Plan"
+      },
+      "Provision": {
+        "properties": {
+          "notification_channel": {
+            "type": "string",
+            "enum": [
+              "app",
+              "whatsapp"
+            ],
+            "title": "Notification Channel"
+          },
+          "whatsapp_phone_number_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([0-9]{1,32}|demo-school[0-9]*)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp Phone Number Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notification_channel"
+        ],
+        "title": "Provision"
       },
       "PublicService": {
         "properties": {
@@ -4943,6 +5310,23 @@
           "stop_ids"
         ],
         "title": "Route"
+      },
+      "Selection": {
+        "properties": {
+          "notification_channel": {
+            "type": "string",
+            "enum": [
+              "app",
+              "whatsapp"
+            ],
+            "title": "Notification Channel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notification_channel"
+        ],
+        "title": "Selection"
       },
       "Service": {
         "properties": {
@@ -5264,6 +5648,46 @@
           "label"
         ],
         "title": "VehicleUpdate"
+      },
+      "app__sectors__private_bus__passengers__Device": {
+        "properties": {
+          "installation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Installation Id"
+          },
+          "fcm_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 4,
+            "title": "Fcm Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "installation_id",
+          "fcm_token"
+        ],
+        "title": "Device"
+      },
+      "app__sectors__school__channels__Device": {
+        "properties": {
+          "token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "minLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "title": "Device"
       }
     }
   }

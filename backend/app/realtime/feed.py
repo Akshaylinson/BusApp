@@ -12,8 +12,8 @@ from app.sectors.private_bus.discovery import status
 router = APIRouter()
 
 
-@router.websocket("/ws/public/trips/{trip_id}", dependencies=[Depends(connection_slot)])
-async def watch(ws: WebSocket, trip_id: UUID):
+@router.websocket("/ws/public/trips/{trip_id}")
+async def watch(ws: WebSocket, trip_id: UUID, renew=Depends(connection_slot)):
     try:
         await status(trip_id)
     except HTTPException:
@@ -25,6 +25,7 @@ async def watch(ws: WebSocket, trip_id: UUID):
         async with cache.pubsub() as sub:
             await sub.subscribe(f"trip:{trip_id}")
             while True:
+                await renew()
                 snapshot = await status(trip_id)
                 await asyncio.wait_for(
                     ws.send_json(jsonable_encoder(snapshot)), timeout=3

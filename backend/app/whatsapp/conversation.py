@@ -14,11 +14,12 @@ from app.notifications.matching import enqueue_current
 BASE = os.getenv("PUBLIC_BASE_URL", "http://localhost:8080").rstrip("/")
 
 
-async def school_choices(db, sender):
+async def school_choices(db, sender, channel):
     choices = []
     for school in await rows(
         db,
-        "SELECT id,name FROM tenants WHERE enabled AND sector='SCHOOL' ORDER BY name",
+        "SELECT id,name FROM tenants WHERE enabled AND sector='SCHOOL' AND id=:id AND notification_channel='whatsapp'",
+        id=UUID(channel),
     ):
         await scope(db, school.id)
         entries = await rows(
@@ -85,10 +86,12 @@ async def reply(db, channel, sender, message):
     def t(en, ml):
         return ml if lang == "ml" else en
 
-    if channel == "school":
+    if channel != "public":
         if cmd in {"PAUSE", "STOP", "RESUME"}:
             for school in await rows(
-                db, "SELECT id FROM tenants WHERE sector='SCHOOL' AND enabled"
+                db,
+                "SELECT id FROM tenants WHERE sector='SCHOOL' AND enabled AND id=:id",
+                id=UUID(channel),
             ):
                 await scope(db, school.id)
                 await db.execute(
@@ -100,7 +103,7 @@ async def reply(db, channel, sender, message):
             state = {}
             answer = t("Preference recorded.", "മുൻഗണന രേഖപ്പെടുത്തി.")
         else:
-            items = await school_choices(db, sender)
+            items = await school_choices(db, sender, channel)
             choice = next(
                 (
                     c
@@ -115,7 +118,7 @@ async def reply(db, channel, sender, message):
                 token = secrets.token_urlsafe(32)
                 await db.execute(
                     text("""INSERT INTO tracking_grants(tenant_id,trip_id,assignment_id,token_hash,expires_at)
-                    VALUES(:t,:trip,:a,:key,now()+interval '15 minutes')"""),
+                    VALUES(:t,:trip,:a,:key,now()+interval '90 minutes')"""),
                     {
                         "t": UUID(choice["tenant"]),
                         "trip": UUID(choice["trip"]),
@@ -124,7 +127,7 @@ async def reply(db, channel, sender, message):
                     },
                 )
                 answer = (
-                    t("Your private bus link (15 minutes)", "സ്വകാര്യ ബസ് ലിങ്ക് (15 മിനിറ്റ്)")
+                    t("Your private bus link (90 minutes)", "സ്വകാര്യ ബസ് ലിങ്ക് (90 മിനിറ്റ്)")
                     + "\n"
                     + BASE
                     + "/school#"

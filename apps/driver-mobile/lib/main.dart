@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:transit_api/transit_api.dart';
@@ -32,12 +35,29 @@ class _DriverState extends State<DriverHome> {
   );
   List<Json> services = [];
   String? trip;
+  Timer? batteryTimer;
+  int? level;
+
+  Future<void> checkBattery() async {
+    if (trip == null) return;
+    try {
+      final reading = await Battery().batteryLevel;
+      if (mounted) setState(() => level = reading);
+    } catch (_) {
+      // Battery telemetry must never prevent location reporting.
+    }
+  }
+
   String status = '';
   bool busy = false, ml = false;
   String t(String en, String other) => ml ? other : en;
   @override
   void initState() {
     super.initState();
+    batteryTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => checkBattery(),
+    );
     api.refresh = () async {
       final refresh = await store.read(key: 'refresh');
       if (refresh == null) throw TransitException(401, 'Sign in again');
@@ -54,6 +74,7 @@ class _DriverState extends State<DriverHome> {
       run(() async {
         api.token = await store.read(key: 'session');
         trip = await store.read(key: 'trip');
+        unawaited(checkBattery());
         if (api.token != null) {
           if (trip != null) await verifyTrip();
           await fetch();
@@ -128,6 +149,7 @@ class _DriverState extends State<DriverHome> {
       body: {'service_id': s['service_id'], 'vehicle_id': s['vehicle_id']},
     );
     trip = r['trip_id'];
+    unawaited(checkBattery());
     await store.write(key: 'trip', value: trip);
     await tracker.start(trip!);
   }
@@ -144,6 +166,7 @@ class _DriverState extends State<DriverHome> {
 
   @override
   void dispose() {
+    batteryTimer?.cancel();
     tracker.stop();
     api.close();
     login.dispose();
@@ -262,6 +285,14 @@ class _DriverState extends State<DriverHome> {
             ),
           ],
           if (busy) const LinearProgressIndicator(),
+          if (trip != null && (level ?? 100) < 20)
+            Text(
+              t(
+                'Battery low ($level%) · Connect charger',
+                'ബാറ്ററി കുറവാണ് ($level%) · ചാർജർ ബന്ധിപ്പിക്കുക',
+              ),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           if (status.isNotEmpty) Text(status, semanticsLabel: status),
         ],
       ),

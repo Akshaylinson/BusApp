@@ -1,6 +1,6 @@
 # Codeless Transit — Master build specification and AI coding-agent prompt
 
-**Baseline:** v1.0 | 2026-12-09 | Kerala-first | School transport and privately operated route buses only
+**Baseline:** v1.1 | 2026-12-19 | Kerala-first | School transport and privately operated route buses only
 
 ## 0. Instructions to the implementation agent
 
@@ -18,13 +18,13 @@ Work in milestones; each milestone must compile, migrate and pass applicable tes
 | Sectors | SCHOOL and PRIVATE_OPERATOR; no KSRTC/government bus integration |
 | Core | One FastAPI codebase, one initial PostgreSQL/PostGIS cluster, Redis and shared worker |
 | Tracking | Authorized driver's smartphone GPS during active trips only; no new dedicated tracking hardware |
-| Schools | WhatsApp-only parent interaction plus private browser tracking; no parent native app |
+| Schools | One channel per school, either a branded guardian app with FCM or a dedicated platform-managed WhatsApp number with private browser tracking |
 | Private occasional rider | Smart vehicle QR → one-time WhatsApp destination reminder or passenger app |
 | Private regular rider | Free Flutter Android/iOS app, anonymous passenger account, saved journeys and FCM |
-| Driver | One Flutter Android-first app for both sectors; Kotlin native location service where needed |
+| Driver | One Flutter Android and iOS app for both sectors with active-trip background location |
 | Admin | One Next.js responsive portal with platform, school and operator roles |
 | Tracking web | One Next.js responsive site for private bus public tracking, authorized school tracking and smart links |
-| Messaging | Two distinct WhatsApp Business numbers; FCM for private app notifications only; adapters owned by backend |
+| Messaging | One public WhatsApp number and one per WhatsApp school, with FCM for app users |
 | Languages | English and Malayalam from first usable release; extensible localization |
 | Exclusions | RFID, attendance, child GPS, passenger GPS, student safety certification, fare collection, ads, passenger payments, AI chatbot, transfer journey planning, government bus services |
 
@@ -34,7 +34,7 @@ The system reports the assigned vehicle's location, not proof that a child or pa
 
 ```mermaid
 flowchart TB
-  D[Flutter Driver Android] -->|Authenticated GPS HTTPS| API[FastAPI modular monolith]
+  D[Flutter Driver Android/iOS] -->|Authenticated GPS HTTPS| API[FastAPI modular monolith]
   A[Next.js Admin] --> API
   P[Flutter Passenger Android/iOS] --> API
   W[Next.js Tracking and QR web] --> API
@@ -49,6 +49,8 @@ flowchart TB
   Q --> S[WhatsApp School adapter]
   Q --> T[WhatsApp Public adapter]
   F --> P
+  F --> B[Branded guardian app]
+  B --> API
   S --> G[Authorized guardians]
   T --> H[Temporary passengers]
   R --> WS[Authenticated/public scoped WebSocket gateway]
@@ -212,10 +214,12 @@ Route editor: select/create stops, order them, define outbound/inbound routes se
 
 ## 8. School workflows
 
+Store the selected channel and unique platform-provisioned Meta number ID on the school tenant. The branded app uses a school-specific identity, private guardian pairing, assignment-scoped tracking and FCM. Keep private operator discovery out of school builds. Channel switches invalidate previous access and cancel pending school deliveries. See [rollout](docs/SCHOOL_DELIVERY.md).
+
 1. Platform admin creates SCHOOL tenant and school admin account. School imports buses/drivers/students/guardians, defines morning and afternoon services, shared stops and assignments; verifies guardian relationships and consent via school-controlled invitation/verification. School holidays and cancellations suppress relevant journeys. No attendance/RFID.
 2. Driver logs in, sees only assigned service and vehicle, starts trip while parked. Backend processes GPS and stop events. Guardian receives approximately five-minute pickup/drop-off alert for assigned child/bus, depending on active assignment and preference. Same guardian + trip + stop + purpose can be grouped for siblings; different trips/stops stay independent. Use first name/initials by preference; no sensitive unnecessary information on lock screen. Example: "School bus 04 for Anna, St Mary's School, is approaching Market Junction (~5 min)." Never claim child is on board.
-3. School WhatsApp number: welcome, track school bus, choose child/school/service, get status and secure live tracking link, language, pause/resume, help/opt out. Handle multiple children in same school/different buses and across schools. Use scoped IDs and pagination. Unknown sender receives neutral verification instructions, no child info. School contacts can be updated/revoked immediately.
-4. Secure browser tracking: short-lived single-use token exchanged for scoped HttpOnly session; recheck guardian entitlement and active trip at request and WebSocket connection; avoid leaking tokens via logs/referrers, use no-store and no third-party analytics. Forwarding risk remains for bearer links; use additional guardian verification where necessary. Revoke on trip end/assignment change. Show bus and guardian's own assigned stop, not other children's names or stop assignments. Staff dashboard may show authorized route and fleet. No public school endpoints or QR discovery.
+3. School WhatsApp number: welcome, track school bus, choose child/service within that school, get status and secure live tracking link, language, pause/resume, help/opt out. Handle multiple children in same school/different buses and use separate conversations across schools. Use scoped IDs and pagination. Unknown sender receives neutral verification instructions, no child info. School contacts can be updated/revoked immediately.
+4. Secure browser tracking: 90-minute single-use token exchanged for a renewable 90-minute scoped HttpOnly session; recheck guardian entitlement and active trip at request and WebSocket connection; avoid leaking tokens via logs/referrers, use no-store and no third-party analytics. Forwarding risk remains for bearer links; use additional guardian verification where necessary. Revoke on trip end/assignment change. Show bus and guardian's own assigned stop, not other children's names or stop assignments. Staff dashboard may show authorized route and fleet. No public school endpoints or QR discovery.
 
 ## 9. Private operator and passenger workflows
 
@@ -243,7 +247,7 @@ Regular journey: select service (not just vehicle), direction, pickup/drop occur
 
 Persist stop event and outbox work atomically; use recipient matching by service/trip, route-stop occurrence, weekday in service timezone, purpose, assignment validity, consent and active device. Resolve eligible recipients once; group siblings where applicable. Unique logical key includes trip_id + route_stop_id + recipient identity + alert_type + threshold if multiple thresholds supported. Separate per-device delivery key for FCM. Use durable PostgreSQL outbox, dispatcher lease (`FOR UPDATE SKIP LOCKED` or equivalent), Celery Redis broker, periodic recovery of expired leases and unprocessed events. Acknowledge after durable state; idempotent workers; backoff/jitter and bounded retries. Recheck eligibility, expiry, trip/stop state before sending; cancellation/revocation supersedes queued jobs. No messages solely based on daily clock. Do not retry expired alerts or stale GPS events. Default event validity/TTL 120s or less than time remaining to stop; configure pilot. Use actual ETA in text, not constant five minutes after delay. Separate queues, concurrency and rate limits for FCM/WhatsApp; metrics queue age and provider errors. Accept that ambiguous network failure can cause duplicate provider deliveries; dedup client event IDs/stable Android notification tag where practical.
 
-### 10.2 FCM implementation (private app only)
+### 10.2 FCM implementation for private riders and paired guardians
 
 Use Firebase Cloud Messaging via Admin SDK or HTTP v1; Android Google Play Services and iOS APNs through FCM. No Firebase Auth, Firestore, Realtime DB, Cloud Functions, Analytics or hosting. Separate dev/prod projects. Register Firebase apps, configure FlutterFire, Android package and signing config, iOS bundle ID, APNs key and capabilities. Store backend ADC/service account credentials securely, least privilege; native Firebase app config is not a server credential. Token refresh listener updates backend; revoke on delete, rotate credentials, remove invalid/unregistered tokens; do not treat all INVALID_ARGUMENT errors as bad token (validate payload). Restrict registration endpoints and ownership. Fake adapter logs synthetic delivery records in dev, never pretend to reach devices.
 
@@ -253,7 +257,7 @@ Flutter: request Android 13+ POST_NOTIFICATIONS and iOS authorization; create hi
 
 ### 10.3 WhatsApp Cloud API
 
-Two business numbers/phone_number_ids: SCHOOL and PRIVATE_BUS. Shared webhook endpoint handles verification challenge and validates `X-Hub-Signature-256` against raw request body using configured app secret before processing; constant-time compare. Route by receiving metadata.phone_number_id allowlist, not sender number. Iterate all entries/changes/messages/statuses; dedup inbound message IDs and status events; quick acknowledgment after durable receipt, async processing. Conversation key = channel + provider sender identity; separate consent and sector state even when person is both parent and passenger. Use deterministic menus, no LLM. Interactive list limits/pagination and approved templates; free-text only within allowed service windows, outside use approved eligible templates; comply with provider opt-in, opt-out and current messaging policy. Configure template names/languages (en/ml), variables and approved buttons; do not hardcode provider pricing or assume approval. School alerts include school/student display name if permitted, bus/stop/ETA, private link; private temporary alerts contain bus/stop/ETA only. Track provider IDs and delivery/failure webhooks; no sensitive full transcript logging. Cost ledger by tenant, actual categories and effective rate; handle provider allowances, currency/tax separately. Use explicit fake mode for local development. Meta account onboarding, phone registration, template approval and pricing verification are external deployment prerequisites.
+Use a separate phone_number_id per WhatsApp school and one shared PRIVATE_BUS number. Shared webhook endpoint handles verification challenge and validates `X-Hub-Signature-256` against raw request body using configured app secret before processing; constant-time compare. Route by receiving metadata.phone_number_id allowlist, not sender number. Iterate all entries/changes/messages/statuses; dedup inbound message IDs and status events; quick acknowledgment after durable receipt, async processing. Conversation key = channel + provider sender identity; separate consent and sector state even when person is both parent and passenger. Use deterministic menus, no LLM. Interactive list limits/pagination and approved templates; free-text only within allowed service windows, outside use approved eligible templates; comply with provider opt-in, opt-out and current messaging policy. Configure template names/languages (en/ml), variables and approved buttons; do not hardcode provider pricing or assume approval. School alerts include school/student display name if permitted, bus/stop/ETA, private link; private temporary alerts contain bus/stop/ETA only. Track provider IDs and delivery/failure webhooks; no sensitive full transcript logging. Cost ledger by tenant, actual categories and effective rate; handle provider allowances, currency/tax separately. Use explicit fake mode for local development. Meta account onboarding, phone registration, template approval and pricing verification are external deployment prerequisites.
 
 ## 11. API contracts and authorization
 
@@ -310,7 +314,7 @@ Collect driver location only during authorized trip; no passenger GPS; no studen
 
 ## 14. Configuration and environment variables
 
-Document all required and optional variables in `.env.example`; validate settings at startup. Suggested names (adapt consistently): `APP_ENV`, `DATABASE_URL`, `REDIS_URL`, `CELERY_BROKER_URL`, `JWT_SIGNING_KEY_FILE`, `PUBLIC_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `MAP_STYLE_URL`, `DEMO_MODE`, `FCM_MODE=fake|live`, `GOOGLE_APPLICATION_CREDENTIALS`, `FCM_PROJECT_ID`, `FCM_RATE_LIMIT_PER_SEC`, `WHATSAPP_MODE=fake|live`, `META_GRAPH_API_VERSION`, `META_APP_SECRET_FILE`, `META_VERIFY_TOKEN_FILE`, `META_ACCESS_TOKEN_FILE`, `META_SCHOOL_PHONE_NUMBER_ID`, `META_PUBLIC_PHONE_NUMBER_ID`, `META_SCHOOL_DISPLAY_NUMBER`, `META_PUBLIC_DISPLAY_NUMBER`, template IDs/names and language codes, `GPS_LIVE_MAX_AGE_SECONDS`, `GPS_OFFLINE_SECONDS`, `ARRIVAL_THRESHOLD_SECONDS`, `ALERT_TTL_SECONDS`, `TEMP_RETENTION_DAYS`, `GPS_RETENTION_DAYS`, `ANDROID_PACKAGE_ID`, `ANDROID_CERT_SHA256`, `IOS_TEAM_ID`, `IOS_BUNDLE_ID`, store URLs. Validate production required secrets and explicit provider mode. Demo configuration must not call Google/Meta or send to real numbers. Provide secret rotation and dev setup instructions. Do not put live keys in Compose, Git, build args or frontend environment.
+Document all required and optional variables in `.env.example`; validate settings at startup. Suggested names (adapt consistently): `APP_ENV`, `DATABASE_URL`, `REDIS_URL`, `CELERY_BROKER_URL`, `JWT_SIGNING_KEY_FILE`, `PUBLIC_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `MAP_STYLE_URL`, `DEMO_MODE`, `FCM_MODE=fake|live`, `GOOGLE_APPLICATION_CREDENTIALS`, `FCM_PROJECT_ID`, `FCM_RATE_LIMIT_PER_SEC`, `WHATSAPP_MODE=fake|live`, `META_GRAPH_API_VERSION`, `META_APP_SECRET_FILE`, `META_VERIFY_TOKEN_FILE`, `META_ACCESS_TOKEN_FILE`, `META_PUBLIC_PHONE_NUMBER_ID`, `META_PUBLIC_DISPLAY_NUMBER`, template IDs/names and language codes, `GPS_LIVE_MAX_AGE_SECONDS`, `GPS_OFFLINE_SECONDS`, `ARRIVAL_THRESHOLD_SECONDS`, `ALERT_TTL_SECONDS`, `TEMP_RETENTION_DAYS`, `GPS_RETENTION_DAYS`, `ANDROID_PACKAGE_ID`, `ANDROID_CERT_SHA256`, `IOS_TEAM_ID`, `IOS_BUNDLE_ID`, store URLs. Validate production required secrets and explicit provider mode. Demo configuration must not call Google/Meta or send to real numbers. Provide secret rotation and dev setup instructions. Do not put live keys in Compose, Git, build args or frontend environment.
 
 ## 15. Observability, resilience and scaling
 
@@ -334,7 +338,7 @@ Use pytest with real PostGIS/Redis integration containers (not SQLite substitute
 | A08 | Holiday/cancelled/not-started/completed trip generates no arrival alert. |
 | A09 | Permanent QR opens correct trip even on reverse route or replacement assignment; no active trip shows unavailable; browser fallback works. |
 | A10 | WhatsApp public fake webhook selects upcoming destination; one reminder; expiry at trip end; deletion after five days. |
-| A11 | Two business number IDs route same sender to separate school/public sessions; bad signature and unknown channel rejected; webhook replay dedup. |
+| A11 | Distinct receiving numbers route the same sender to separate school and public sessions; bad signature and unknown channel rejected; webhook replay dedup. |
 | A12 | App anonymous registration/device token refresh; ownership protected; delete revokes alerts. |
 | A13 | Public search matches both ordered stop occurrences, correct direction, not-passed pickup; stale vs live vs scheduled distinction. |
 | A14 | Recurring journey supports multiple services/days, edit/pause/skip; no wrong day/return trip alerts; vehicle substitution works. |
@@ -362,7 +366,7 @@ Define done for each feature as functioning API/service, authorization, migratio
 
 **Milestone 3: private operator + passenger.** Public stops/search, scheduled services, QR smart links, anonymous account, FCM adapter/fake, saved journeys and subscriptions, Flutter map/tracking and bilingual UI. Test recurring, one-time and notification behavior.
 
-**Milestone 4: school + WhatsApp.** Student/guardian/assignment import, private authorization/tracking links, two-channel signed webhook, chatbot menus, school alerts and temporary private destination alerts, five-day cleanup.
+**Milestone 4: school + WhatsApp.** Student/guardian/assignment import, private authorization/tracking links, number-scoped signed webhook, chatbot menus, school alerts and temporary private destination alerts, five-day cleanup.
 
 **Milestone 5: hardening.** Usage ledger, admin workflows, cancellation/holiday handling, RLS and security tests, outbox recovery, monitoring, backups, load smoke, documentation, device/provider integration setup.
 
@@ -370,7 +374,7 @@ At each milestone update `docs/IMPLEMENTATION_STATUS.md` with implemented, teste
 
 ## 18. External setup and go-live gates
 
-Local stack must work without these; live deployment requires them: Meta business onboarding and two phone numbers, webhook public HTTPS and approved localized templates, verified current pricing/opt-in rules; Firebase project and app registrations/service credentials, APNs key, Android signing, Apple developer account/macOS/Xcode for iOS, app store review; production domain/TLS, verified link associations, compliant map tiles, legal/privacy review and school guardian verification; operator agreements, driver consent, device connectivity and permission testing; independent backup and restore, monitoring/incident plan. No deployment using demo credentials or fake provider mode.
+Local stack must work without these; live deployment requires them: Meta business onboarding and a public number plus a dedicated number for each WhatsApp school, webhook public HTTPS and approved localized templates, verified current pricing/opt-in rules; Firebase project and app registrations/service credentials, APNs key, Android signing, Apple developer account/macOS/Xcode for iOS, app store review; production domain/TLS, verified link associations, compliant map tiles, legal/privacy review and school guardian verification; operator agreements, driver consent, device connectivity and permission testing; independent backup and restore, monitoring/incident plan. No deployment using demo credentials or fake provider mode.
 
 ## 19. Authoritative implementation references
 

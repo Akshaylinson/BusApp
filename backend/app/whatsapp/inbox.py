@@ -2,7 +2,7 @@ import re
 
 from sqlalchemy import text
 
-from app.core.db import one, transaction
+from app.core.db import one, rows, transaction
 
 from .conversation import reply
 
@@ -32,12 +32,30 @@ def command(raw):
 
 
 async def drain():
+    async with transaction() as db:
+        schools = await rows(
+            db,
+            "SELECT id FROM tenants WHERE enabled AND sector='SCHOOL' AND notification_channel='whatsapp'",
+        )
+    for tenant in [None, *(s.id for s in schools)]:
+        await drain_channel(tenant)
+
+
+async def drain_channel(tenant):
+    channel = str(tenant) if tenant else "public"
     for _ in range(25):
-        async with transaction() as db:
+        async with transaction(tenant) as db:
+            if tenant and not await one(
+                db,
+                "SELECT id FROM tenants WHERE id=:id AND enabled AND notification_channel='whatsapp' FOR SHARE",
+                id=tenant,
+            ):
+                return
             msg = await one(
                 db,
-                """SELECT * FROM chat_inbox i WHERE NOT EXISTS(SELECT 1 FROM chat_inbox p WHERE
+                """SELECT * FROM chat_inbox i WHERE i.channel=:channel AND NOT EXISTS(SELECT 1 FROM chat_inbox p WHERE
                 p.channel=i.channel AND p.sender=i.sender AND p.id<i.id) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                channel=channel,
             )
             if not msg:
                 return

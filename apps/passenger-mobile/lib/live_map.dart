@@ -21,17 +21,19 @@ class _TripMapState extends State<TripMap> {
   Future<void> draw() async {
     final c = controller;
     if (c == null) return;
-    await c.addGeoJsonSource('route', {
-      'type': 'LineString',
-      'coordinates': widget.route,
-    });
-    if (!mounted) return;
-    await c.addLineLayer(
-      'route',
-      'route-line',
-      const LineLayerProperties(lineColor: '#25725a', lineWidth: 4),
-    );
-    if (!mounted) return;
+    if (widget.route.isNotEmpty) {
+      await c.addGeoJsonSource('route', {
+        'type': 'LineString',
+        'coordinates': widget.route,
+      });
+      if (!mounted) return;
+      await c.addLineLayer(
+        'route',
+        'route-line',
+        const LineLayerProperties(lineColor: '#25725a', lineWidth: 4),
+      );
+      if (!mounted) return;
+    }
     await c.addGeoJsonSource('bus', point);
     if (!mounted) return;
     await c.addCircleLayer(

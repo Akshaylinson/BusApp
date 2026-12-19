@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import socket
 from concurrent.futures import ThreadPoolExecutor
@@ -96,15 +97,14 @@ def note_provider_failure(channel, error):
     )
 
 
-def rate_limit(channel, tenant):
-    import os
-
+def rate_limit(channel, tenant, sender=None):
     r = quota_cache
-    remaining = r.ttl("provider:cooldown:" + channel)
+    bucket = sender or channel
+    remaining = r.ttl("provider:cooldown:" + bucket)
     if remaining > 0:
         raise DeliveryError(retry=True, delay=remaining)
     for key, limit in [
-        (channel, int(os.getenv(channel.upper() + "_RATE_LIMIT_PER_SEC", "100"))),
+        (bucket, int(os.getenv(channel.upper() + "_RATE_LIMIT_PER_SEC", "100"))),
         (str(tenant) + channel, int(os.getenv("TENANT_RATE_LIMIT_PER_SEC", "25"))),
     ]:
         n = r.eval(
@@ -123,7 +123,7 @@ def deliver(tenant, job):
         row = (
             db.execute(
                 text("""SELECT o.*,tr.ended_at,tr.recorded_at,tr.matched,tr.progress_m,
-            rs.distance_m,s.name,s.name_ml,tr.speed_mps,v.label,v.public_ref,tr.id AS trip_id,e.occurrence_id,tr.service_id,t.enabled FROM outbox o
+            rs.distance_m,s.name,s.name_ml,tr.speed_mps,v.label,v.public_ref,tr.id AS trip_id,e.occurrence_id,tr.service_id,t.enabled,t.whatsapp_phone_number_id FROM outbox o
             JOIN stop_events e ON e.id=o.event_id JOIN trips tr ON tr.id=e.trip_id
             JOIN route_stops rs ON rs.id=e.occurrence_id JOIN stops s ON s.id=rs.stop_id JOIN vehicles v ON v.id=tr.vehicle_id JOIN tenants t ON t.id=o.tenant_id
             WHERE o.id=:job AND o.status='leased' FOR UPDATE OF o"""),
@@ -164,7 +164,9 @@ def deliver(tenant, job):
             ).first()
             status = "cancelled"
             if eligible:
-                if row.channel == "fcm":
+                if row.channel == "fcm" and row.purpose == "school":
+                    query = "SELECT d.token AS address,g.language FROM guardian_devices d JOIN guardians g ON g.id=d.guardian_id WHERE g.id=:id AND d.token IS NOT NULL"
+                elif row.channel == "fcm":
                     query = "SELECT d.token AS address,a.language FROM devices d JOIN passenger_accounts a ON a.id=d.account_id WHERE d.id=:id"
                 elif row.purpose == "school":
                     query = (
@@ -181,12 +183,23 @@ def deliver(tenant, job):
                             settings.fcm if row.channel == "fcm" else settings.whatsapp
                         )
                         if mode == "live":
-                            rate_limit(row.channel, tenant)
+                            rate_limit(
+                                row.channel,
+                                tenant,
+                                row.whatsapp_phone_number_id
+                                if row.channel == "whatsapp"
+                                else None,
+                            )
                         try:
                             ref, payload = send(row, target, ttl)
                         except DeliveryError as exc:
                             if mode == "live":
-                                note_provider_failure(row.channel, exc)
+                                note_provider_failure(
+                                    (row.whatsapp_phone_number_id or row.channel)
+                                    if row.channel == "whatsapp"
+                                    else row.channel,
+                                    exc,
+                                )
                             raise
                         status = (
                             "fake_accepted" if mode == "fake" else "provider_accepted"
@@ -205,7 +218,11 @@ def deliver(tenant, job):
                             and row.channel == "fcm"
                         ):
                             db.execute(
-                                text("DELETE FROM devices WHERE id=:id AND token=:tok"),
+                                text(
+                                    "UPDATE guardian_devices SET token=NULL,token_hash=NULL WHERE guardian_id=:id AND token=:tok"
+                                    if row.purpose == "school"
+                                    else "DELETE FROM devices WHERE id=:id AND token=:tok"
+                                ),
                                 {"id": row.recipient_id, "tok": target.address},
                             )
                         status, next_attempt = retry_state(
@@ -244,27 +261,43 @@ def cleanup():
             db.execute(
                 text("DELETE FROM journeys WHERE expires_at < now()-interval '5 days'")
             )
+            clean_chat(db)
     with engine.begin() as db:
-        db.execute(text("DELETE FROM chat_sessions WHERE expires_at<now()"))
-        db.execute(
-            text("DELETE FROM chat_replies WHERE created_at<now()-interval '24 hours'")
+        clean_chat(db)
+
+
+def clean_chat(db):
+    db.execute(text("DELETE FROM chat_sessions WHERE expires_at<now()"))
+    db.execute(
+        text("DELETE FROM chat_replies WHERE created_at<now()-interval '24 hours'")
+    )
+    db.execute(
+        text(
+            "DELETE FROM whatsapp_receipts WHERE received_at < now()-interval '5 days'"
         )
-        db.execute(
-            text(
-                "DELETE FROM whatsapp_receipts WHERE received_at < now()-interval '5 days'"
-            )
-        )
+    )
 
 
 @celery.task(name="transit.chat")
-def send_reply(identifier):
+def send_reply(identifier, channel="public"):
     with engine.begin() as db:
+        number = os.getenv("META_PUBLIC_PHONE_NUMBER_ID", "demo-public")
+        if channel != "public":
+            set_scope(db, channel)
+            number = db.execute(
+                text(
+                    "SELECT whatsapp_phone_number_id FROM tenants WHERE id=:id AND enabled AND notification_channel='whatsapp' FOR SHARE"
+                ),
+                {"id": channel},
+            ).scalar()
+            if not number:
+                return
         row = (
             db.execute(
                 text(
-                    "SELECT * FROM chat_replies WHERE id=:id AND status='pending' AND next_attempt_at<=now() FOR UPDATE"
+                    "SELECT * FROM chat_replies WHERE channel=:channel AND id=:id AND status='pending' AND next_attempt_at<=now() FOR UPDATE"
                 ),
-                {"id": identifier},
+                {"id": identifier, "channel": channel},
             )
             .mappings()
             .first()
@@ -280,9 +313,11 @@ def send_reply(identifier):
                 status = "fake_accepted"
             else:
                 try:
-                    rate_limit("whatsapp", row.channel)
+                    rate_limit(
+                        "whatsapp", row.channel, number if channel != "public" else None
+                    )
                     send_meta(
-                        row.channel,
+                        number,
                         row.sender,
                         {
                             "type": "text",

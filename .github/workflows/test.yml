@@ -27,3 +27,10 @@ jobs:
         with: {flutter-version: 3.47.0, cache: true}
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze && flutter test && GRADLE_OPTS="-Dorg.gradle.java.home=$JAVA_HOME" flutter build apk --debug
+      - name: Build synthetic school variant
+        if: matrix.app == 'passenger-mobile'
+        run: |
+          python3 ../../scripts/school_app.py cf0c20b1-946d-5a5c-bce6-3442653f6856 \
+            "Hillview Demo School" in.codeless.hillview "$RUNNER_TEMP/hillview"
+          cd "$RUNNER_TEMP/hillview/apps/passenger-mobile"
+          GRADLE_OPTS="-Dorg.gradle.java.home=$JAVA_HOME" flutter build apk --debug

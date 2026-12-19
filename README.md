@@ -1,6 +1,6 @@
 # Codeless Transit
 
-Codeless Transit tracks school and private bus departures in Kerala. The local development build includes a fleet console, a bilingual passenger board, two Flutter Android apps and a shared transport API. A private passenger can save a regular journey or choose a one-time reminder. A verified school guardian can select a child through the school WhatsApp flow and redeem a trip-scoped tracking link.
+Codeless Transit tracks school and private bus departures in Kerala. The local development build includes a fleet console, a bilingual passenger board, two Flutter projects and a shared transport API. A private passenger can save a regular journey or choose a one-time reminder. Each school chooses a [branded guardian app or dedicated WhatsApp number](docs/SCHOOL_DELIVERY.md). Read the migration notes before upgrading an existing school.
 
 ## Run locally
 

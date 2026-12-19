@@ -14,6 +14,9 @@ type Item = {
   consent?: boolean;
   enabled?: boolean;
   sector?: string;
+  notification_channel?: string;
+  whatsapp_phone_number_id?: string;
+  provisioned?: boolean;
   route_id?: string;
   version?: number;
   route?: string;
@@ -123,6 +126,65 @@ export function Platform({ token, lang }: Props) {
               {i.sector} ·{" "}
               {i.enabled ? t("Active", "സജീവം") : t("Suspended", "നിർത്തി")}
             </small>
+            {i.sector === "SCHOOL" && (
+              <details>
+                <summary>
+                  {t("School delivery", "സ്കൂൾ അറിയിപ്പുകൾ")} ·{" "}
+                  {i.notification_channel}
+                </summary>
+                <small>{i.id}</small>
+                <form
+                  className="login"
+                  key={i.whatsapp_phone_number_id}
+                  onSubmit={(e) => {
+                    const data = fields(e);
+                    run(
+                      () =>
+                        write(
+                          "/platform/tenants/" + i.id + "/delivery",
+                          {
+                            ...data,
+                            whatsapp_phone_number_id:
+                              data.whatsapp_phone_number_id || null,
+                          },
+                          "PUT",
+                        ),
+                      t("Delivery updated", "പുതുക്കി"),
+                    );
+                  }}
+                >
+                  <label className="field">
+                    {t(
+                      "Platform-managed Meta phone number ID",
+                      "മെറ്റ ഫോൺ നമ്പർ ഐഡി",
+                    )}
+                    <input
+                      name="whatsapp_phone_number_id"
+                      defaultValue={i.whatsapp_phone_number_id ?? ""}
+                    />
+                  </label>
+                  <select
+                    aria-label="School delivery"
+                    name="notification_channel"
+                    defaultValue={i.notification_channel}
+                  >
+                    <option value="app">
+                      {t("Branded app", "സ്കൂൾ ആപ്പ്")}
+                    </option>
+                    <option value="whatsapp">WhatsApp</option>
+                  </select>
+                  <small>
+                    {t(
+                      "Changes close active links and cancel pending school alerts. Switching channels removes paired devices.",
+                      "മാറ്റുമ്പോൾ ലിങ്കുകളും അയക്കാനുള്ള അറിയിപ്പുകളും റദ്ദാകും. ചാനൽ മാറ്റിയാൽ ഉപകരണങ്ങൾ വീണ്ടും ബന്ധിപ്പിക്കണം.",
+                    )}
+                  </small>
+                  <button disabled={busy}>
+                    {t("Save delivery", "സേവ് ചെയ്യുക")}
+                  </button>
+                </form>
+              </details>
+            )}
           </div>
           <button
             className="secondary"
@@ -777,6 +839,14 @@ export function School({ token, lang }: Props) {
   const t = (a: string, b: string) => (lang === "en" ? a : b),
     { version, headers, run, write, notice, busy, setNotice } =
       useManage(token);
+  const [delivery, setDelivery] = useState<Item>(),
+    [pair, setPair] = useState("");
+  useEffect(() => {
+    setPair("");
+    api<Item>("/school/delivery", { headers })
+      .then(setDelivery)
+      .catch((e) => setNotice(e.message));
+  }, [token, version]);
   const [students, setStudents] = useState<Item[]>([]),
     [guardians, setGuardians] = useState<Item[]>([]),
     [services, setServices] = useState<Item[]>([]),
@@ -814,6 +884,55 @@ export function School({ token, lang }: Props) {
   return (
     <section className="panel">
       <h2>{t("School transport", "സ്കൂൾ ഗതാഗതം")}</h2>
+      {delivery && (
+        <details>
+          <summary>
+            {t("Guardian alerts", "രക്ഷിതാക്കൾക്കുള്ള അറിയിപ്പുകൾ")} ·{" "}
+            {delivery.notification_channel}
+          </summary>
+          <p>
+            {t("School ID", "സ്കൂൾ ഐഡി")} · {delivery.id}
+          </p>
+          <p>
+            {t(
+              "Switching cancels pending alerts and invalidates tracking links and paired devices.",
+              "മാറ്റിയാൽ ലിങ്കുകളും അയക്കാനുള്ള അറിയിപ്പുകളും റദ്ദാകും. ഉപകരണങ്ങൾ വീണ്ടും ബന്ധിപ്പിക്കണം.",
+            )}
+          </p>
+          {delivery.provisioned ? (
+            <button
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () =>
+                    write(
+                      "/school/delivery",
+                      {
+                        notification_channel:
+                          delivery.notification_channel === "app"
+                            ? "whatsapp"
+                            : "app",
+                      },
+                      "PUT",
+                    ),
+                  t("Delivery updated", "പുതുക്കി"),
+                )
+              }
+            >
+              {delivery.notification_channel === "app"
+                ? t("Switch to dedicated WhatsApp", "വാട്ട്സ്ആപ്പിലേക്കു മാറുക")
+                : t("Switch to branded app", "സ്കൂൾ ആപ്പിലേക്കു മാറുക")}
+            </button>
+          ) : (
+            <p>
+              {t(
+                "Contact the platform team for a dedicated WhatsApp number.",
+                "വാട്ട്സ്ആപ്പ് നമ്പറിനായി പ്ലാറ്റ്ഫോം ടീമിനെ ബന്ധപ്പെടുക.",
+              )}
+            </p>
+          )}
+        </details>
+      )}
       <details>
         <summary>{t("Import students", "വിദ്യാർത്ഥികളെ ചേർക്കുക")}</summary>
         <div className="login">
@@ -911,9 +1030,39 @@ export function School({ token, lang }: Props) {
             {t("Save", "സേവ് ചെയ്യുക")}
           </button>
         </form>
+        {pair && (
+          <p role="status" style={{ overflowWrap: "anywhere" }}>
+            {t(
+              "Give privately to this guardian within 15 minutes",
+              "15 മിനിറ്റിനകം രക്ഷിതാവിന് സ്വകാര്യമായി നൽകുക",
+            )}{" "}
+            · {pair}{" "}
+            <button onClick={() => setPair("")}>
+              {t("Hide", "മറയ്ക്കുക")}
+            </button>
+          </p>
+        )}
         {guardians.map((g) => (
           <div className="table-row" key={g.id}>
             <b>{g.contact}</b>
+            {delivery?.notification_channel === "app" &&
+              g.verified &&
+              g.consent && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setPair("");
+                    api<{ code: string }>(
+                      "/school/guardians/" + g.id + "/pair",
+                      { headers, method: "POST" },
+                    )
+                      .then((r) => setPair(g.contact + " · " + r.code))
+                      .catch((e) => setNotice(e.message));
+                  }}
+                >
+                  {t("Pair device", "ഉപകരണം ബന്ധിപ്പിക്കുക")}
+                </button>
+              )}
             <button
               className="secondary"
               disabled={busy}

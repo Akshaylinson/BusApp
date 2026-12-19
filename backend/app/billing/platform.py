@@ -29,7 +29,8 @@ class Tenant(BaseModel):
 async def tenants(user=Depends(platform)):
     async with transaction() as db:
         return await rows(
-            db, "SELECT id,name,sector,enabled,timezone FROM tenants ORDER BY name"
+            db,
+            "SELECT id,name,sector,enabled,timezone,notification_channel,whatsapp_phone_number_id FROM tenants ORDER BY name",
         )
 
 

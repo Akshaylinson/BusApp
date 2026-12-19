@@ -1,4 +1,4 @@
-Codeless Transit — Complete System Architecture v1.0
+Codeless Transit — Complete System Architecture v1.1
 Multi-tenant transportation SaaS | School buses + Private buses | Smartphone GPS | WhatsApp + FCM
 
 Now that we have clarified the capabilities of Firebase Cloud Messaging, I believe we can finalize the fundamental architecture of Codeless Transit.
@@ -18,7 +18,7 @@ School administration
 
 Student–guardian mapping
 
-WhatsApp notifications
+Branded guardian app with FCM or a platform-managed WhatsApp number dedicated to the school
 
 Private live tracking
 
@@ -42,9 +42,9 @@ Operator-funded subscription
 
 Central backend1
 
-Mobile applications2
+Mobile codebases 2, with school variants built from the passenger app
 
-WhatsApp numbers2
+WhatsApp numbers 1 public number plus one for each WhatsApp school
 
 Web interfaces2
 
@@ -54,7 +54,7 @@ Passenger subscription₹0
 
 
 
-The two mobile applications will be the shared driver application and the private bus passenger application. The school sector does not require a dedicated parent application.
+Each school selects one delivery method. The shared backend authorizes the guardian and checks active assignments for both methods. See [school delivery and rollout](docs/SCHOOL_DELIVERY.md).
 
 KSRTC and government-operated public transportation are outside the current project scope. We are focusing exclusively on schools and private bus operators.
 2. FCM capacity — is 600,000 messages per minute enough?
@@ -170,7 +170,7 @@ The API server and background notification worker can run as separate processes 
 5. Multi-tenant architecture
 Every institutional customer is represented by a tenant.
 Tenant category	Example	Enabled modules
-SCHOOL	A private school	Students, guardians, school transport, WhatsApp
+SCHOOL	A private school	Students, guardians, school transport, app or WhatsApp
 PRIVATE_OPERATOR	St. Antony's Travels	Fleet, public routes, QR codes, passenger alerts
 
 Tenant 001 — School A
@@ -272,14 +272,14 @@ Billing & settings
 
 The operator dashboard should display aggregate passenger statistics rather than unnecessarily exposing personal commuter travel histories.
 6.2 Codeless Transit Driver
-One Android application for both school buses and private buses.
+One Flutter driver app for Android and iOS serves both sectors. The iOS build still needs Xcode and device verification.
 Core functionality
 
 Driver authentication and vehicle assignment.
 
 Scheduled service selection and trip start/end.
 
-Native Android foreground GPS service.
+Android foreground GPS service and iOS automotive navigation settings. Active trips use adaptive sampling with a stationary heartbeat.
 
 Offline buffering, GPS health and network recovery.
 
@@ -311,12 +311,12 @@ Free pickup and drop-off notifications using FCM, including when the app is back
 
 
 The application should support both temporary journeys and permanent recurring journeys. A permanent passenger can travel on another bus without modifying their regular settings.
-6.4 WhatsApp School
-This remains unchanged from our previous discussions.
+6.4 Guardian access
+The branded app uses one-time pairing and FCM. The dedicated WhatsApp number accepts commands for its own school only. Sibling choices are scoped to the active school.
 
 Parents have access to:
 - Their assigned school buses.
-- Multiple children attending one or several schools.
+- Multiple children attending the selected school. Families use each school's own app or number.
 - Five-minute arrival alerts.
 - Private live tracking links.
 - Malayalam and English interactions.
@@ -420,10 +420,10 @@ This is where FCM becomes part of the architecture.
    Apply rate limits, expiration checks and message templates.
 6. Select delivery channel
    WhatsApp
-   School + temporary passengers
+   Dedicated-number schools and temporary private WhatsApp passengers
    
    FCM
-   Android + iOS passengers
+   Android and iOS passengers and paired school guardians
 7. Update delivery status
    
    Record provider acceptance, failures, retries and invalid device tokens.
@@ -663,7 +663,8 @@ passenger_preferences	Language and notification settings
 
 Messaging and billing tables
 Table	Responsibility
-whatsapp_channels	School and private business numbers
+tenants.whatsapp_phone_number_id	Unique school number provisioned by the platform
+guardian_devices	Scoped pairing, session and FCM delivery
 whatsapp_contacts	Messaging identities
 chat_sessions	Short-lived chatbot conversation state
 consent_records	WhatsApp permissions and opt-outs
@@ -869,7 +870,7 @@ Web applicationsNext.js · TypeScript · Tailwind CSS
 
 
 
-Driver applicationFlutter · Native Kotlin GPS service
+Driver application · Flutter with Android foreground service and iOS background location
 
 
 
@@ -889,7 +890,7 @@ Mobile notificationsFirebase Cloud Messaging · APNs
 
 
 
-WhatsApp messagingMeta Cloud API · Two business numbers
+WhatsApp messagingMeta Cloud API · Public number and dedicated school numbers
 
 
 
@@ -1115,7 +1116,7 @@ I would build the entire platform in nine phases, starting with the transportati
    Bus discovery, live tracking, temporary journeys, regular subscriptions and bilingual UI.
 7. Phase 7 · Estimated 1–2 weeksWhatsApp integrations
    
-   Two channels, school guardian mapping, temporary destination reminders, templates and smart QR links.
+   Dedicated school numbers, branded app pairing, school guardian mapping, temporary destination reminders, templates and smart QR links.
 8. Phase 8 · Estimated 1–2 weeksBilling, monitoring and security
    
    Institutional subscriptions, message accounting, data retention, monitoring and authorization tests.
@@ -1146,7 +1147,7 @@ School sector
 [ ] Student and guardian management
 [ ] Multiple children across schools
 [ ] Private tracking links
-[ ] School WhatsApp chatbot
+[ ] School WhatsApp chatbot and school-branded FCM app
 [ ] Automatic arrival notifications
 
 Private bus sector
@@ -1160,7 +1161,7 @@ Private bus sector
 [ ] Free passenger notifications
 
 Mobile and web
-[ ] Android driver app
+[ ] Android and iOS driver app
 [ ] Android passenger app
 [ ] iOS passenger app
 [ ] Shared administration portal
@@ -1178,10 +1179,10 @@ Infrastructure
 [ ] Institutional billing
 [ ] Monitoring and backups
 
-Requirements tracker for the proposed project. No implementation is assumed to have been completed.
+For verified coverage see [implementation status](docs/IMPLEMENTATION_STATUS.md).
 26. Final architectural decisions
 Codeless Transit
-Architecture v1.0 — proposed development baseline
+Architecture v1.1 — proposed development baseline
 
 Business sectorsSchool + Private bus
 
@@ -1189,13 +1190,15 @@ BackendSingle FastAPI platform
 
 DatabasePostgreSQL + PostGIS
 
-Real-time stateRedis + WebSocket
+Real-time state · Redis pub/sub and WebSocket feeds with a shared 1,000-connection admission budget
 
-Driver applicationAndroid
+Notification dispatch · Two replicas using an eight-second Redis lease and durable PostgreSQL jobs
+
+Driver application · Android and iOS
 
 Passenger applicationAndroid + iOS
 
-School notificationsWhatsApp
+School notifications · Branded app with FCM or platform-managed dedicated WhatsApp number
 
 Temporary private usersWhatsApp or app
 
@@ -1226,7 +1229,7 @@ Background handling	Receive Flutter messages
 Final assessment
 We have now addressed the major architectural problems that emerged throughout our discussions:
 - Hardware expenses have been eliminated from our own tracking service.
-- School parents do not need another mobile application.
+- School parents use the selected app or their school’s own dedicated WhatsApp conversation.
 - Regular private bus passengers do not generate daily WhatsApp expenses.
 - Temporary passengers can use the service without installing an application.
 - The same driver application works for both sectors.
@@ -1236,4 +1239,4 @@ We have now addressed the major architectural problems that emerged throughout o
 - FCM provides sufficient messaging headroom for substantial future expansion.
 The remaining uncertainties are not fundamental architectural blockers. They are primarily real-world driver GPS reliability, ETA accuracy, notification latency, WhatsApp costs and approvals, operator adoption and school authorization.
 
-I would freeze this as Codeless Transit Architecture v1.0 and begin development with the shared transport engine, driver application and FCM notification prototype. Once those three components work reliably together, both the school and private bus products can be constructed on top of the same foundation.
+I would freeze this as Codeless Transit Architecture v1.1 and begin development with the shared transport engine, driver application and FCM notification prototype. Once those three components work reliably together, both the school and private bus products can be constructed on top of the same foundation.

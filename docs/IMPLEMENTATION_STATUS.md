@@ -1,29 +1,35 @@
 # Implementation status
 
-Local development build, 12 December 2026. All acceptance exercises use synthetic institutions, accounts, routes and provider receipts. The running stack serves the [passenger board](http://localhost:8080/) and [fleet console](http://localhost:8080/admin). Android artifacts are generated locally for both apps.
+Local development build, 19 December 2026. All acceptance exercises use synthetic institutions, accounts, routes and provider receipts. The running stack serves the [passenger board](http://localhost:8080/) and [fleet console](http://localhost:8080/admin). Android artifacts are generated locally for both apps.
 
 | Area | Implemented and exercised | Remaining verification |
 |---|---|---|
 | Foundation and isolation | Clean Compose startup, migrations, idempotent seed, PostGIS, Redis, RLS with non-owner credentials, two private operators and two schools, scoped staff roles, platform onboarding and suspension. The smoke test checks the OpenAPI snapshot. | Hosted CI execution and deployment-specific infrastructure. |
 | Transport and driver | Directional route drafts with verified GeoJSON import, geometry preview and revision history, ordered and repeated stop occurrences, service dates, assignment, substitution, permanent QR rotation, session-bound trip start/resume/end, checkpoint, adaptive GPS, buffered offline replay, route matching, ETA and live WebSockets. | Field calibration on detours, close parallel roads, noisy GPS, missed stops and overnight services. Battery and OS process-death behavior need physical devices. |
 | Private passenger | Public search, stop aliases, smart links, QR scanning, configurable MapLibre maps, anonymous credentials, one-time and recurring alerts, weekday/pause/skip/confirmation, device ownership and account deletion. SQLite persists pending edits and cached itineraries. | Verified-domain, permission, QR camera and push lifecycle trials on signed devices. Offline cache and queue persistence have host tests. Full offline/reconnect journeys on a handset are pending. |
-| School and WhatsApp | CSV preview/commit, dated assignments, guardian verification/consent, school holidays, grouped sibling alerts, multi-school menus, separate conversations per receiving number, durable signed inbox, public destination consent and private one-use school tracking grants. | Approved live templates, consent procedures with the school, provider webhook delivery and local review of Malayalam wording. |
+| School and WhatsApp | CSV preview/commit, dated assignments, guardian verification/consent, school holidays, grouped sibling alerts, dedicated school numbers, separate menus, app pairing and school FCM, separate conversations per receiving number, durable signed inbox, public destination consent and private one-use school tracking grants. | Approved live templates, consent procedures with the school, provider webhook delivery and local review of Malayalam wording. |
 | Messaging and billing | Separate delivery queues, per-recipient outcomes, expiry, durable leases, rate limiting, Retry-After handling, encrypted live device tokens, fake receipts, WhatsApp status updates, plan and usage export, statement reconciliation, budget warning. | Live provider batching/rate behavior under sustained load and reconciliation against an actual invoice. A budget warning informs administrators; it does not stop safety-related alerts. |
 | Operations | Readiness, internal Prometheus, correlated request logs, queue and GPS age, scheduler heartbeat, local dump/restore, optional GPG-encrypted export and synthetic load probe. | Off-host backup scheduling, production alerting, long-run capacity, ETA-error measurements against real stop arrivals and operational sign-off. |
+
+## School delivery update
+
+See [school delivery and rollout](SCHOOL_DELIVERY.md) before upgrading. An isolated upgrade from seeded revision 010 to 011 verified that existing schools default to app mode without a number. The migration retires active shared links. The synthetic exercise uses a verified guardian, isolated school numbers, a single-use pairing code, one registered device, fake FCM and authorized WebSockets. A channel switch rejects the previous app session. Live delivery, custom artwork, iOS compilation and physical-device behavior remain release checks.
+
+The isolated stack stopped the elected dispatcher and processed fake FCM and WhatsApp alerts on the former standby. A Redis test covers admission, refusal, release and expired lease removal. The shared default of 1,000 connections has not been load-tested. A late QR rider selected a stop under 30 seconds away. The driver now uses platform-specific location settings, compact GPS packets and an active-trip battery warning. Power and bandwidth savings remain unmeasured.
 
 ## Local verification
 
 | Check | Result |
 |---|---|
-| Backend | 21 tests passed against the running API, PostgreSQL/PostGIS and Redis. Coverage includes non-owner staff/session isolation and progress recovery on closely spaced parallel roads. |
-| Web | Both production-mode web builds and TypeScript checks passed. All five Chromium scenarios passed, including a forced billing disconnect during school sign-in and an operator importing a route revision. The five-scenario suite also passed three consecutive runs. |
-| Mobile | Flutter analysis and tests passed for both apps. Both Android debug APKs compiled. |
+| Backend | 22 tests passed against the running API, PostgreSQL/PostGIS and Redis. Coverage includes non-owner staff/session isolation and progress recovery on closely spaced parallel roads. |
+| Web | Both production-mode web builds and TypeScript checks passed. All five Chromium scenarios passed, including a forced billing disconnect during school sign-in and an operator importing a route revision. The school and platform cases check access to delivery controls. |
+| Mobile | Flutter analysis and tests passed for both apps. Three driver tests and three passenger tests passed. The driver, private passenger and branded Hillview Android debug APKs compiled. The branded package and display name were checked with aapt. |
 | Recovery | The clean-stack drill restored the baseline receipts and exercised an FCM worker outage on an active trip. A separate GPG exercise encrypted a streamed dump, decrypted it and verified the PostgreSQL archive contained the outbox. |
 
 ## Acceptance evidence
 
 - **A01–A05, A18, A25.** The isolated tests start from empty storage, run the real API and channel workers, reject unauthorized or duplicate GPS, advance the private WebSocket, generate one fake receipt per sector in the baseline and restore both receipts from a PostgreSQL dump. Recovery scenarios cover active-trip checkpoint reads and stale delivery suppression.
-- **A06–A11.** The school replay checks sibling grouping, cross-school selection, unknown sender privacy, single redemption, wrong-trip denial and revocation. Transport scenarios check cancellation, holiday suppression, idle and replacement vehicle links, QR rotation, public destination conversation and signed webhook deduplication.
+- **A06–A11.** The school replay checks sibling grouping, cross-school isolation and scoped app access, unknown sender privacy, single redemption, wrong-trip denial and revocation. Transport scenarios check cancellation, holiday suppression, idle and replacement vehicle links, QR rotation, public destination conversation and signed webhook deduplication.
 - **A12–A17.** Tests cover anonymous installation ownership and deletion, public route direction, regular edit version conflicts, weekday preferences, skip/confirm, overlapping and late subscriptions and fake FCM content. Mocked HTTP errors exercise 429, 5xx, unregistered token classification and bounded retry expiry.
 - **A19–A21.** Both Flutter projects have passed analysis and widget tests and produced debug Android APKs. The passenger cache test reopens SQLite and distinguishes a network failure from an authorization denial. Chromium tests cover bilingual navigation, narrow-screen school and platform forms, a billing outage during school sign-in, and previewing an operator route revision. A20 requires physical Android and iOS devices.
 - **A22–A24.** The operator scenario checks statement idempotency and an over-budget plan. Tests age temporary records through the real retention job and check the regular preference survives. The loop fixture repeats a stop with distinct occurrences. The overnight fixture moves an active departure to the previous service date, then verifies that its original driver can find and resume that same trip after its timetable expires. A PostGIS fixture checks that a short detour cannot jump to the return leg of a parallel road. Long detours, missed-stop field behavior, maximum fan-out and full failover permutations remain partially covered.
@@ -34,9 +40,9 @@ The development host had an Intel Core i5-1235U, 12 logical CPUs and 14 GiB RAM.
 
 | Operation | Samples | p50 | p95 | p99 |
 |---|---:|---:|---:|---:|
-| Search and status HTTP | 60 | 16.8 ms | 40.1 ms | 44.2 ms |
-| GPS submission to WebSocket update | 6 | 27.9 ms | 55.6 ms | 55.6 ms |
-| Stop event to fake worker acceptance | 3 | 569.4 ms | 569.8 ms | 569.8 ms |
+| Search and status HTTP | 60 | 14.7 ms | 29.8 ms | 52.3 ms |
+| GPS submission to WebSocket update | 6 | 24.2 ms | 46.6 ms | 46.6 ms |
+| Stop event to fake worker acceptance | 3 | 229.0 ms | 229.3 ms | 229.3 ms |
 
 The probe observed 0 request failures and a peak of 13 PostgreSQL client connections out of 100. Sustained saturation and production device delivery remain unmeasured.
 

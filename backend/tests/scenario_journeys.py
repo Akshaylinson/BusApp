@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import time
+from contextlib import closing
 from datetime import UTC, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -43,6 +44,9 @@ def start(driver, n, service):
 
 def gps(driver, trip, n):
     _, _, x, y = STATIONS[0 if n % 2 else -1]
+    if n == 2:
+        # About 24 seconds before Town Hall at 15 m/s.
+        x, y = 76.2122, 10.5326
     checked(
         driver.post(
             f"/driver/trips/{trip}/location",
@@ -90,8 +94,14 @@ def chat(channel, sender, message):
             headers={"X-Hub-Signature-256": "sha256=" + sig},
         )
         assert checked(r) == {"received": 1, "new": 1}
+    if channel.startswith("school"):
+        channel = str(uid("t4/tenant" if channel == "school4" else "t3/tenant"))
     for _ in range(60):
-        with engine.connect() as db:
+        with engine.begin() as db:
+            if channel != "public":
+                db.execute(
+                    text("SELECT set_config('transit.tenant',:t,true)"), {"t": channel}
+                )
             result = db.execute(
                 text(
                     "SELECT content FROM chat_replies WHERE channel=:c AND message_id=:m"
@@ -187,6 +197,10 @@ def commuter():
         accepted(admin, trip, "whatsapp", 1)
         checked(p.post(path + "/confirm"))
         accepted(admin, trip, "fcm", 2)
+        assert "Town Hall" in chat("public", "late-synthetic", "BOARD KL-DEMO-02")
+        assert "YES" in chat("public", "late-synthetic", "1")
+        assert "active" in chat("public", "late-synthetic", "YES")
+        accepted(admin, trip, "whatsapp", 2)
         with engine.connect() as db:
             db.execute(
                 text("SELECT set_config('transit.tenant',:t,true)"),
@@ -311,10 +325,48 @@ def school():
         trips.append((other, u))
         menu = chat("school", "demo-guardian", "TRACK")
         assert (
-            "Anu" in menu and "Manu" in menu and "Hillview" in menu and "Orchid" in menu
+            "Anu" in menu
+            and "Manu" in menu
+            and "Hillview" not in menu
+            and "Orchid" in menu
         )
         assert "Anu" not in chat("school", "unknown-synthetic", "TRACK")
-        # Menu order is school-name then student-name; select a specific entitlement.
+        other_menu = chat("school4", "demo-guardian", "TRACK")
+        assert "Hillview" in other_menu and "Orchid" not in other_menu
+        checked(b.put("/school/delivery", json={"notification_channel": "app"}))
+        code = checked(b.post("/school/guardians/" + str(uid("t4/guardian")) + "/pair"))
+        path = "/school/app/" + str(uid("t4/tenant"))
+        with local() as app:
+            assert (
+                app.post(
+                    "/school/app/" + str(uid("t3/tenant")) + "/pair", json=code
+                ).status_code
+                == 403
+            )
+            session = checked(app.post(path + "/pair", json=code))["session"]
+            assert app.post(path + "/pair", json=code).status_code == 403
+            app.headers["Authorization"] = "Bearer " + session
+            checked(
+                app.put(path + "/device", json={"token": "synthetic-school-device"})
+            )
+            (assignment,) = checked(app.get(path + "/trips"))
+            assert assignment["trip_id"] == u
+            gps(other, u, 4)
+            accepted(b, u, "fcm", 1)
+            with connect(
+                "ws://api:8000/ws/school/trips/"
+                + u
+                + "?tenant="
+                + str(uid("t4/tenant"))
+                + "&occurrence="
+                + assignment["occurrence_id"],
+                additional_headers={"Authorization": "Bearer " + session},
+            ) as socket:
+                assert json.loads(socket.recv(timeout=5))["trip_id"] == u
+            checked(
+                b.put("/school/delivery", json={"notification_channel": "whatsapp"})
+            )
+            assert app.get(path + "/trips").status_code == 403
         number = next(line.split(".")[0] for line in menu.splitlines() if "Anu" in line)
         link = chat("school", "demo-guardian", number)
         token = link.split("#")[-1]
@@ -331,7 +383,27 @@ def school():
         assert parent.get(f"/school/tracking/trips/{u}/status").status_code == 403
         gps(d, t, 3)
         accepted(a, t, "whatsapp", 1)
-        status = checked(parent.get(f"/school/tracking/trips/{t}/status"))
+        with engine.begin() as db:
+            db.execute(
+                text("SELECT set_config('transit.tenant',:t,true)"),
+                {"t": str(uid("t3/tenant"))},
+            )
+            ttl = db.scalar(
+                text(
+                    "SELECT extract(epoch FROM expires_at-now()) FROM tracking_grants WHERE trip_id=:trip"
+                ),
+                {"trip": t},
+            )
+            assert 5000 < ttl <= 5400
+            db.execute(
+                text(
+                    "UPDATE tracking_grants SET expires_at=now()+interval '2 minutes' WHERE trip_id=:trip"
+                ),
+                {"trip": t},
+            )
+        refreshed = parent.get(f"/school/tracking/trips/{t}/status")
+        assert "Max-Age=5400" in refreshed.headers["set-cookie"]
+        status = checked(refreshed)
         assert (
             status["stop"] == "Market Junction"
             and "students" not in status
@@ -375,13 +447,24 @@ def school():
             )
         )
         assert checked(d.get("/driver/services/today")) == []
+        with closing(login("platform")[0]) as platform:
+            data = {
+                "notification_channel": "whatsapp",
+                "whatsapp_phone_number_id": "123456789",
+            }
+            path = "/platform/tenants/" + str(uid("t3/tenant")) + "/delivery"
+            assert a.put(path, json=data).status_code == 403
+            checked(platform.put(path, json=data))
+            duplicate = path.replace(str(uid("t3/tenant")), str(uid("t4/tenant")))
+            assert platform.put(duplicate, json=data).status_code == 409
+            assert checked(a.get("/school/delivery"))["provisioned"]
     finally:
         for c, trip in trips:
             c.post(f"/driver/trips/{trip}/end")
         for c in (a, b, d, other, parent):
             c.close()
     print(
-        "Verified CSV import, multi-school and sibling menus, one-use tracking exchange, scoped WebSocket revocation, sibling grouping and holiday suppression."
+        "Verified CSV import, isolated school menus, guardian pairing, school FCM and sibling menus, one-use tracking exchange, scoped WebSocket revocation, sibling grouping and holiday suppression."
     )
 
 

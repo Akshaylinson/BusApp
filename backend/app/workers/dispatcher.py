@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import socket
 import time
 from collections import defaultdict
 
@@ -15,20 +16,31 @@ from app.whatsapp.inbox import drain
 from .tasks import deliver, deliver_fcm_batch, engine, send_reply, set_scope, tenants
 
 
-def dispatch():
+def replies_for(tenant=None):
+    channel = str(tenant) if tenant else "public"
     with engine.begin() as db:
+        if tenant:
+            set_scope(db, tenant)
         replies = (
             db.execute(
                 text(
-                    "SELECT id FROM chat_replies WHERE status='pending' AND next_attempt_at<=now() ORDER BY created_at LIMIT 50"
-                )
+                    "SELECT id FROM chat_replies WHERE channel=:channel AND status='pending' AND next_attempt_at<=now() ORDER BY created_at LIMIT 50"
+                ),
+                {"channel": channel},
             )
             .scalars()
             .all()
         )
     for identifier in replies:
-        send_reply.apply_async(args=[str(identifier)], queue="whatsapp", retry=False)
+        send_reply.apply_async(
+            args=[str(identifier), channel], queue="whatsapp", retry=False
+        )
+
+
+def dispatch():
+    replies_for()
     for tenant in tenants():
+        replies_for(tenant)
         with engine.begin() as db:
             set_scope(db, tenant)
             db.execute(
@@ -63,11 +75,19 @@ def dispatch():
 if __name__ == "__main__":
     redis = Redis.from_url(settings.redis)
     runner = asyncio.Runner()
+    leader = redis.lock("dispatcher:leader", timeout=8, blocking=False)
+    instance = socket.gethostname()
     while True:
         try:
+            redis.set("health:dispatcher:" + instance, "ok", ex=20)
+            if not leader.owned() and not leader.acquire():
+                time.sleep(1)
+                continue
+            leader.reacquire()
             dispatch()
             runner.run(drain())
-            redis.set("health:dispatcher", "ok", ex=20)
+            if leader.owned():
+                redis.set("health:dispatcher", instance, ex=20)
         except (RedisError, SQLAlchemyError, OperationalError, OSError) as exc:
             logging.getLogger(__name__).warning(
                 "Dispatcher unavailable (%s), retrying", type(exc).__name__

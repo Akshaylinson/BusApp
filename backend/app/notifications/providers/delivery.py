@@ -43,6 +43,8 @@ def arrival(row, language, stop, ttl):
         "expires_at": row.expires_at.isoformat(),
         "deep_link": f"{settings.base_url}/b/{row.public_ref or ''}?trip={row.trip_id}",
     }
+    if row.purpose == "school":
+        data.pop("deep_link")
     return {
         "notification": {"title": title, "body": body},
         "data": data,
@@ -112,12 +114,9 @@ def post(url, token, body):
     return data
 
 
-def send_meta(channel, recipient, message):
-    number = os.environ[
-        "META_SCHOOL_PHONE_NUMBER_ID"
-        if channel == "school"
-        else "META_PUBLIC_PHONE_NUMBER_ID"
-    ]
+def send_meta(number, recipient, message):
+    if not number or not number.isascii() or not number.isdecimal():
+        raise DeliveryError()
     version = os.environ["META_GRAPH_API_VERSION"]
     result = post(
         f"https://graph.facebook.com/{version}/{number}/messages",
@@ -171,4 +170,9 @@ def send(row, target, ttl):
     }
     if settings.whatsapp == "fake":
         return accept("whatsapp", row.id, ttl), message
-    return send_meta(channel, target.address, message), message
+    number = (
+        row.whatsapp_phone_number_id
+        if channel == "school"
+        else os.environ["META_PUBLIC_PHONE_NUMBER_ID"]
+    )
+    return send_meta(number, target.address, message), message

@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
+
+import 'package:flutter/widgets.dart';
 
 import 'package:geolocator/geolocator.dart';
 import 'package:sqflite/sqflite.dart';
@@ -44,22 +47,50 @@ class Tracker {
   Future<void> start(String trip) async {
     await stop();
     _trip = trip;
+    _preciseOnly = false;
     interval = 10;
     lastSample = null;
     await _db!.delete('buffer', where: 'trip <> ?', whereArgs: [trip]);
-    final config = AndroidSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: 0,
-      intervalDuration: Duration(seconds: 5),
-      foregroundNotificationConfig: ForegroundNotificationConfig(
-        notificationTitle: 'Transit Driver',
-        notificationText: 'Sharing bus location during your active trip',
-        enableWakeLock: true,
-      ),
+    _listen(trip);
+    unawaited(_upload(trip));
+  }
+
+  bool _preciseOnly = false;
+  int _nativeInterval = 10;
+  Future<void> _adapt(String trip, int seconds) async {
+    if (_trip != trip) return;
+    interval = seconds;
+    if (seconds == _nativeInterval) return;
+    // Keep the running Android foreground service alive while locked.
+    // Apply native changes on the next foreground acknowledgement.
+    if (Platform.isAndroid &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    await _stream?.cancel();
+    if (_trip == trip) _listen(trip);
+  }
+
+  void _listen(String trip) {
+    _nativeInterval = interval;
+    final config = locationConfig(
+      Platform.isIOS,
+      interval,
+      // An Android service may have to retain its fix quality until resume.
+      preciseOnly: Platform.isAndroid || _preciseOnly,
     );
     _stream = Geolocator.getPositionStream(locationSettings: config).listen((
       point,
     ) {
+      if (_trip == trip &&
+          Platform.isIOS &&
+          interval == 30 &&
+          !_preciseOnly &&
+          point.accuracy > 70) {
+        _preciseOnly = true;
+        unawaited(_adapt(trip, 10));
+        return;
+      }
       if (_trip != trip ||
           point.isMocked ||
           point.accuracy <= 0 ||
@@ -67,17 +98,18 @@ class Tracker {
         return;
       }
       if (lastSample != null &&
-          point.timestamp.difference(lastSample!).inSeconds < interval - 1) {
+          point.timestamp.difference(lastSample!).inSeconds <
+              sampleDelay(interval, point.speed) - 1) {
         return;
       }
       lastSample = point.timestamp;
       final packet = <String, dynamic>{
-        'latitude': point.latitude,
-        'longitude': point.longitude,
-        'accuracy_m': point.accuracy,
-        'speed_mps': max(0, point.speed),
-        if (point.heading >= 0 && point.heading <= 360 && point.speed > 1)
-          'heading_deg': point.heading,
+        'latitude': compactCoordinate(point.latitude),
+        'longitude': compactCoordinate(point.longitude),
+        'accuracy_m': (point.accuracy * 10).ceil() / 10,
+        'speed_mps': (max(0, point.speed) * 100).round() / 100,
+        if (point.heading >= 0 && point.heading <= 360 && point.speed >= 0.8)
+          'heading_deg': point.heading.round(),
         'sequence': point.timestamp.microsecondsSinceEpoch,
         'recorded_at': point.timestamp.toUtc().toIso8601String(),
       };
@@ -139,7 +171,7 @@ class Tracker {
               method: 'POST',
               body: jsonDecode(used.first['payload'] as String),
             );
-            interval = accepted['interval_seconds'] ?? 10;
+            await _adapt(trip, accepted['interval_seconds'] ?? 10);
           } else {
             await api.request(
               '/driver/trips/$trip/locations/batch',
@@ -190,4 +222,42 @@ class Tracker {
   Future<void> clear(String trip) async {
     await _db?.delete('buffer', where: 'trip=?', whereArgs: [trip]);
   }
+}
+
+// Bound JSON size for both live and replay packets without rounding
+// sequence numbers or acquisition timestamps.
+double compactCoordinate(double degrees) => (degrees * 1e6).round() / 1e6;
+
+// Preserve a stationary heartbeat. A movement-only filter can make an
+// active, parked vehicle indistinguishable from an offline phone.
+int sampleDelay(int interval, double speed) =>
+    interval == 30 && speed >= 0.8 ? 5 : interval;
+
+LocationSettings locationConfig(
+  bool ios,
+  int seconds, {
+  bool preciseOnly = false,
+}) {
+  final idle = seconds == 30;
+  final accuracy = idle && !preciseOnly
+      ? LocationAccuracy.medium
+      : LocationAccuracy.high;
+  if (ios) {
+    return AppleSettings(
+      accuracy: accuracy,
+      activityType: ActivityType.automotiveNavigation,
+      pauseLocationUpdatesAutomatically: false,
+      allowBackgroundLocationUpdates: true,
+      showBackgroundLocationIndicator: true,
+    );
+  }
+  return AndroidSettings(
+    accuracy: accuracy,
+    intervalDuration: Duration(seconds: idle ? 15 : seconds),
+    foregroundNotificationConfig: const ForegroundNotificationConfig(
+      notificationTitle: 'Transit Driver',
+      notificationText: 'Sharing bus location during your active trip',
+      enableWakeLock: false,
+    ),
+  );
 }

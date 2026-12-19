@@ -18,7 +18,7 @@ async def project(db, trip, gps):
          FROM route_segments,point WHERE route_id=:r AND start_m+length_m>=:low AND start_m<=:high)
         SELECT progress,offset_m FROM candidates WHERE progress BETWEEN :low AND :high
         ORDER BY offset_m+CASE WHEN CAST(:heading AS float8) IS NULL THEN 0 ELSE
-        12*(1-cos(radians(bearing-CAST(:heading AS float8)))) END,progress LIMIT 1""",
+        25*(1-cos(radians(bearing-CAST(:heading AS float8)))) END,progress LIMIT 1""",
         r=trip.route_id,
         x=gps.longitude,
         y=gps.latitude,
@@ -26,7 +26,7 @@ async def project(db, trip, gps):
         high=(previous + elapsed * 45 + 80)
         if previous is not None and elapsed is not None
         else 1e9,
-        heading=gps.heading_deg if gps.speed_mps >= 2 else None,
+        heading=gps.heading_deg if gps.speed_mps >= 0.8 else None,
     )
 
 

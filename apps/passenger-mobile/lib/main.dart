@@ -7,6 +7,7 @@ import 'package:app_links/app_links.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'notifications.dart';
+import 'school_home.dart';
 import 'regular_editor.dart';
 import 'journey_cache.dart';
 import 'live_map.dart';
@@ -18,8 +19,12 @@ import 'package:sqflite/sqflite.dart';
 import 'package:transit_api/transit_api.dart';
 import 'package:transit_ui/transit_ui.dart';
 
-void main() =>
-    runApp(MaterialApp(theme: transitTheme(), home: const PassengerHome()));
+void main() => runApp(
+  MaterialApp(
+    theme: transitTheme(),
+    home: schoolTenant.isEmpty ? const PassengerHome() : const SchoolHome(),
+  ),
+);
 
 class PassengerHome extends StatefulWidget {
   const PassengerHome({super.key});

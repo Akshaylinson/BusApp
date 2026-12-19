@@ -9,7 +9,7 @@ export GATEWAY_BIND=127.0.0.1
 export GATEWAY_PORT=0
 finish() {
     rc=$?
-    if (( rc != 0 )); then docker compose logs --tail=35 api dispatcher worker whatsapp-worker; fi
+    if (( rc != 0 )); then docker compose logs --tail=35 api dispatcher dispatcher-2 worker whatsapp-worker; fi
     docker compose down --volumes --remove-orphans --rmi local
     if docker image inspect "$TRANSIT_BACKEND_IMAGE" >/dev/null 2>&1; then docker image rm "$TRANSIT_BACKEND_IMAGE" >/dev/null; fi
 }
@@ -20,6 +20,26 @@ curl --fail --silent "$origin/health/ready"
 docker compose exec -T api python -c 'import json; from app.main import app; print(json.dumps(app.openapi(),indent=2))' | diff -q packages/contracts/openapi.json -
 docker compose run --rm --no-deps api pytest -q
 docker compose run --rm --no-deps api python -m tests.scenario_schedule
+# Stop the elected leader, require a fresh heartbeat from the other replica,
+# then replay both channels while only the former standby is running.
+heartbeat() { docker compose exec -T redis redis-cli --raw get health:dispatcher; }
+leader="$(heartbeat)"
+first="$(docker compose exec -T dispatcher python -c 'import socket;print(socket.gethostname())')"
+second="$(docker compose exec -T dispatcher-2 python -c 'import socket;print(socket.gethostname())')"
+if [[ "$leader" == "$first" ]]; then
+    docker compose stop dispatcher
+    standby="$second"
+else
+    test "$leader" = "$second"
+    docker compose stop dispatcher-2
+    standby="$first"
+fi
+for attempt in {1..20}; do
+    if [[ "$(heartbeat)" == "$standby" ]]; then break; fi
+    sleep 1
+done
+test "$(heartbeat)" = "$standby"
+echo "Verified dispatcher takeover."
 docker compose run --rm --no-deps simulator
 docker compose run --rm --no-deps simulator python -m app.scripts.replay --school
 docker compose restart redis worker api

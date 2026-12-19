@@ -8,7 +8,7 @@ from app.transport.eta import eta_seconds
 async def approach_events(db, trip, stops, progress, speed, recorded):
     for index, stop in enumerate(s for s in stops if s.distance_m > progress):
         eta = eta_seconds(stop.distance_m, progress, speed, index)
-        if eta < 30 or eta > settings.threshold:
+        if eta < 10 or eta > settings.threshold:
             continue
         event = await one(
             db,
@@ -57,9 +57,8 @@ async def enqueue_current(db, service_id, *, owner=None, wa_recipient=None):
         eta = eta_seconds(
             event.distance_m, event.progress_m, event.speed_mps, event.intervening
         )
-        if (
-            freshness(event.recorded_at) != "LIVE"
-            or not 30 <= eta <= settings.threshold
+        if freshness(event.recorded_at) != "LIVE" or not (
+            (10 <= eta <= 600) if wa_recipient else (30 <= eta <= settings.threshold)
         ):
             continue
         await db.execute(

@@ -170,7 +170,7 @@ def test_signed_channel_receipts(client):
 
     message = str(uuid4())
     assert client.post(url, content=body("demo-school", message)).status_code == 403
-    for phone in ["demo-school", "demo-public"]:
+    for phone in ["demo-school", "demo-school4", "demo-public"]:
         assert send(body(phone, message)).json() == {"received": 1, "new": 1}
         assert send(body(phone, message)).json() == {"received": 1, "new": 0}
     assert send(body("unknown", message)).status_code == 403

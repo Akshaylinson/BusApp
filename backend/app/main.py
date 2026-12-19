@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.core.db import cache, one, transaction
 from app.realtime import feed
 from app.sectors.private_bus import demo, discovery, passengers, regular
-from app.sectors.school import enrollment, guardians, tracking
+from app.sectors.school import channels, enrollment, guardians, tracking
 from app.transport import catalog, driver, fleet, operations
 from app.whatsapp import webhook
 
@@ -30,6 +30,7 @@ for module in (
     driver,
     fleet,
     guardians,
+    channels,
     tracking,
     enrollment,
     discovery,
@@ -98,7 +99,7 @@ async def ready():
             version = await one(db, "SELECT version_num FROM alembic_version")
         if (
             not version
-            or version.version_num != "010_last_match"
+            or version.version_num != "011_school_channels"
             or not await cache.ping()
         ):
             raise ValueError()

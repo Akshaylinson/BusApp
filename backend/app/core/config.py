@@ -12,7 +12,7 @@ class Settings:
     live_age: int = int(os.getenv("GPS_LIVE_MAX_AGE_SECONDS", "30"))
     offline_age: int = int(os.getenv("GPS_OFFLINE_SECONDS", "120"))
     threshold: int = int(os.getenv("ARRIVAL_THRESHOLD_SECONDS", "300"))
-    websocket_limit: int = int(os.getenv("WEBSOCKET_CONNECTION_LIMIT", "256"))
+    websocket_limit: int = int(os.getenv("WEBSOCKET_CONNECTION_LIMIT", "1000"))
     alert_ttl: int = int(os.getenv("ALERT_TTL_SECONDS", "120"))
 
     fcm: str = os.getenv("FCM_MODE", "fake")
@@ -54,7 +54,6 @@ class Settings:
         if self.whatsapp == "live":
             required = (
                 "META_GRAPH_API_VERSION",
-                "META_SCHOOL_PHONE_NUMBER_ID",
                 "META_PUBLIC_PHONE_NUMBER_ID",
                 "META_SCHOOL_TEMPLATE",
                 "META_PUBLIC_TEMPLATE",
@@ -64,13 +63,6 @@ class Settings:
                 for k in ("META_APP_SECRET", "META_ACCESS_TOKEN", "META_VERIFY_TOKEN")
             ):
                 raise RuntimeError("WhatsApp configuration is incomplete")
-            if (
-                os.environ["META_SCHOOL_PHONE_NUMBER_ID"]
-                == os.environ["META_PUBLIC_PHONE_NUMBER_ID"]
-            ):
-                raise RuntimeError(
-                    "WhatsApp channels require distinct receiving numbers"
-                )
         if (
             not 0 < self.live_age < self.offline_age
             or min(self.threshold, self.alert_ttl, self.websocket_limit) <= 0

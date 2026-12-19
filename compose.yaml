@@ -18,7 +18,7 @@ x-backend: &backend
     IOS_STORE_URL: ${IOS_STORE_URL:-}
     META_PUBLIC_DISPLAY_NUMBER: ${META_PUBLIC_DISPLAY_NUMBER:-}
     MAP_STYLE_URL: ${MAP_STYLE_URL:-}
-    WEBSOCKET_CONNECTION_LIMIT: ${WEBSOCKET_CONNECTION_LIMIT:-256}
+    WEBSOCKET_CONNECTION_LIMIT: ${WEBSOCKET_CONNECTION_LIMIT:-1000}
     GPS_LIVE_MAX_AGE_SECONDS: ${GPS_LIVE_MAX_AGE_SECONDS:-30}
     GPS_OFFLINE_SECONDS: ${GPS_OFFLINE_SECONDS:-120}
     ARRIVAL_THRESHOLD_SECONDS: ${ARRIVAL_THRESHOLD_SECONDS:-300}
@@ -91,14 +91,16 @@ services:
     <<: *backend
     command: ["celery","-A","app.workers.tasks","worker","-Q","whatsapp","-c","1","-l","INFO"]
     healthcheck: *workercheck
-  dispatcher:
+  dispatcher: &dispatcher
     <<: *backend
     command: ["python","-m","app.workers.dispatcher"]
     healthcheck:
-      test: ["CMD","python","-c","from redis import Redis; assert Redis(host='redis').exists('health:dispatcher')"]
+      test: ["CMD","python","-c","import socket; from redis import Redis; assert Redis(host='redis').exists('health:dispatcher','health:dispatcher:'+socket.gethostname())==2"]
       interval: 10s
       timeout: 3s
       retries: 4
+  dispatcher-2:
+    <<: *dispatcher
   scheduler:
     <<: *backend
     command: ["celery","-A","app.workers.tasks","beat","-s","/tmp/transit-schedule","-l","INFO"]

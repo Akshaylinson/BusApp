@@ -174,7 +174,7 @@ async def location(trip_id: UUID, gps: Location, user=Depends(driver)):
         previous = trip.progress_m or 0
         matched = (
             position is not None
-            and position.offset_m <= max(60, gps.accuracy_m * 1.5)
+            and position.offset_m <= max(90, gps.accuracy_m * 2.0)
             and position.progress >= previous - 70
         )
         progress = max(previous, position.progress) if matched else trip.progress_m

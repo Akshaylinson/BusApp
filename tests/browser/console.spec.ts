@@ -35,7 +35,25 @@ for (const profile of [
       await expect(
         page.getByLabel(profile.field, { exact: true }),
       ).toBeVisible();
+      if (profile.login === "platform") {
+        await page
+          .locator("summary")
+          .filter({ hasText: "School delivery" })
+          .first()
+          .click();
+        await expect(
+          page.getByLabel("Platform-managed Meta phone number ID").first(),
+        ).toBeVisible();
+      }
       if (profile.login === "admin3") {
+        await page
+          .locator("summary")
+          .filter({ hasText: "Guardian alerts" })
+          .click();
+        await expect(page.getByText(/School ID ·/)).toBeVisible();
+        await expect(
+          page.getByLabel("Platform-managed Meta phone number ID"),
+        ).toHaveCount(0);
         await expect(
           page.getByRole("heading", { name: "Institutions", exact: true }),
         ).toHaveCount(0);

@@ -18,6 +18,7 @@ export default function School() {
   useEffect(() => {
     let current = true,
       ws: WebSocket | undefined,
+      refresh: ReturnType<typeof setInterval>,
       retry: ReturnType<typeof setTimeout>;
     const token = location.hash.slice(1);
     if (token) history.replaceState(null, "", location.pathname);
@@ -28,6 +29,10 @@ export default function School() {
       if (!current) return;
       setPosition(snapshot);
       setError("");
+      clearInterval(refresh);
+      refresh = setInterval(() => {
+        api<Position>("/school/tracking/trips/" + id + "/status").catch(fail);
+      }, 120000);
       ws = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
@@ -71,6 +76,7 @@ export default function School() {
       current = false;
       ws?.close();
       clearTimeout(retry);
+      clearInterval(refresh);
     };
   }, []);
   return (

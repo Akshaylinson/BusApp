@@ -10,7 +10,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.core.db import rows, scope, transaction
+from app.core.db import one, rows, scope, transaction
 from app.core.secrets import secret
 
 from .inbox import command
@@ -26,10 +26,7 @@ VERIFY = (
     if settings.whatsapp == "live"
     else os.getenv("META_DEMO_VERIFY_TOKEN", "synthetic-challenge")
 )
-CHANNELS = {
-    os.getenv("META_SCHOOL_PHONE_NUMBER_ID", "demo-school"): "school",
-    os.getenv("META_PUBLIC_PHONE_NUMBER_ID", "demo-public"): "public",
-}
+PUBLIC = os.getenv("META_PUBLIC_PHONE_NUMBER_ID", "demo-public")
 
 
 @router.get("/whatsapp", response_class=PlainTextResponse)
@@ -49,7 +46,7 @@ def receipts(payload):
         for entry in payload["entry"]:
             for change in entry["changes"]:
                 value = change["value"]
-                channel = CHANNELS.get(value["metadata"]["phone_number_id"])
+                channel = value["metadata"]["phone_number_id"]
                 if not channel:
                     raise HTTPException(403, "Unknown receiving number")
                 for item in value.get("messages", []):
@@ -96,7 +93,19 @@ async def receive(request: Request):
     batch = receipts(payload)
     inserted = 0
     async with transaction() as db:
-        for channel, provider_id, kind, sender, message in batch:
+        for number, provider_id, kind, sender, message in batch:
+            channel = "public"
+            if number != PUBLIC:
+                school = await one(
+                    db,
+                    """SELECT id FROM tenants WHERE enabled AND sector='SCHOOL'
+                   AND notification_channel='whatsapp' AND whatsapp_phone_number_id=:number FOR SHARE""",
+                    number=number,
+                )
+                if not school:
+                    raise HTTPException(403, "Unknown receiving number")
+                await scope(db, school.id)
+                channel = str(school.id)
             row = await db.execute(
                 text("""INSERT INTO whatsapp_receipts(channel,provider_id,kind)
                 VALUES(:channel,:id,:kind) ON CONFLICT DO NOTHING RETURNING 1"""),
@@ -124,10 +133,14 @@ async def receive(request: Request):
                     },
                 )
             elif kind in {"status/delivered", "status/read", "status/failed"}:
-                for t in await rows(
-                    db,
-                    "SELECT id FROM tenants WHERE sector=:sector",
-                    sector="SCHOOL" if channel == "school" else "PRIVATE_OPERATOR",
+                for t in (
+                    [school]
+                    if channel != "public"
+                    else await rows(
+                        db,
+                        "SELECT id FROM tenants WHERE sector=:sector",
+                        sector="PRIVATE_OPERATOR",
+                    )
                 ):
                     await scope(db, t.id)
                     await db.execute(

@@ -49,11 +49,18 @@ def seed():
             ]
             put(
                 "tenants",
-                "id,name,sector",
-                ":t,:name,:sector",
+                "id,name,sector,notification_channel,whatsapp_phone_number_id",
+                ":t,:name,:sector,:channel,:number",
+                channel="whatsapp" if school else "app",
+                number=("demo-school" if i == 3 else "demo-school4")
+                if school
+                else None,
                 t=t,
                 name=name,
                 sector="SCHOOL" if school else "PRIVATE_OPERATOR",
+            )
+            db.execute(
+                text("SELECT set_config('transit.tenant',:t,true)"), {"t": str(t)}
             )
             for role in ("admin", "driver"):
                 put(
