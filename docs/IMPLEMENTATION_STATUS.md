@@ -17,6 +17,12 @@ The synthetic GPS drill pauses the processing worker and checks 30, 10 and 5 sec
 
 Flutter tests exercise the tracker through SQLite, interpolation and retargeting, socket cancellation, a silent connection, capped retry delays and late fallback responses. MapLibre rendering with a configured `MAP_STYLE_URL`, battery use and sustained fleet load still need field verification.
 
+## School transport update
+
+Revision `013_stop_references` adds per-school references for stop imports. Tests cover preview, atomic rejection, repeat imports, coordinate validation and tenant isolation. A browser scenario checks file preview, preview invalidation, duplicate rows and cancellation of assignment removal. The guardian widget test distinguishes siblings at one stop. The authenticated trip list includes names. Link and socket projections include route coordinates without student names.
+
+The [pickup and drop-off drafts](SCHOOL_WHATSAPP_TEMPLATES.md) use inbound for pickup and outbound for drop-off. Fake-provider tests cover the four language and direction combinations. School review, provider approval, live delivery and physical map rendering remain release checks.
+
 ## School delivery update
 
 See [school delivery and rollout](SCHOOL_DELIVERY.md) before upgrading. An isolated upgrade from seeded revision 010 to 011 verified that existing schools default to app mode without a number. The migration retires active shared links. The synthetic exercise uses a verified guardian, isolated school numbers, a single-use pairing code, one registered device, fake FCM and authorized WebSockets. A channel switch rejects the previous app session. Live delivery, custom artwork, iOS compilation and physical-device behavior remain release checks.
@@ -27,9 +33,9 @@ The isolated stack stopped the elected dispatcher and processed fake FCM and Wha
 
 | Check | Result |
 |---|---|
-| Backend | 29 tests passed against the running API, PostgreSQL/PostGIS and Redis. Coverage includes non-owner staff/session isolation and progress recovery on closely spaced parallel roads. |
-| Web | Both production-mode web builds and TypeScript checks passed. All five Chromium scenarios passed, including a forced billing disconnect during school sign-in and an operator importing a route revision. The school and platform cases check access to delivery controls. |
-| Mobile | Flutter analysis and tests passed for both apps. Four driver tests and eight passenger tests passed. The driver, private passenger and branded Hillview Android debug APKs compiled. The branded package and display name were checked with aapt. |
+| Backend | 34 tests passed against the running API, PostgreSQL/PostGIS and Redis. Coverage includes non-owner staff/session isolation and progress recovery on closely spaced parallel roads. |
+| Web | Both production-mode web builds and TypeScript checks passed. All six Chromium scenarios passed, including a forced billing disconnect during school sign-in and an operator importing a route revision. The school and platform cases check access to delivery controls. |
+| Mobile | Flutter analysis and tests passed for both apps. Four driver tests and nine passenger tests passed. The driver, private passenger and branded Hillview Android debug APKs compiled before the guardian display update. The branded package and display name were checked with aapt. |
 | Recovery | The clean-stack drill restored the baseline receipts and exercised an FCM worker outage on an active trip. A separate GPG exercise encrypted a streamed dump, decrypted it and verified the PostgreSQL archive contained the outbox. |
 
 ## Acceptance evidence

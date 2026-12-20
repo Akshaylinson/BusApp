@@ -111,13 +111,20 @@ class _SchoolState extends State<SchoolHome> with WidgetsBindingObserver {
         );
       }
       if (!mounted) return;
+      final assignment = preferredTrip == null
+          ? (selected?['assignment_id'])
+          : null;
       final id = preferredTrip ?? selected?['trip_id'],
           stop = preferredStop ?? selected?['occurrence_id'];
       preferredTrip = null;
       preferredStop = null;
       selected =
           trips
-              .where((r) => r['trip_id'] == id && r['occurrence_id'] == stop)
+              .where(
+                (r) => assignment != null
+                    ? r['assignment_id'] == assignment
+                    : r['trip_id'] == id && r['occurrence_id'] == stop,
+              )
               .firstOrNull ??
           trips.firstOrNull;
       if (selected != null && foreground) connect(selected!);
@@ -249,11 +256,9 @@ class _SchoolState extends State<SchoolHome> with WidgetsBindingObserver {
                   ),
                 ),
               for (final trip in trips)
-                ListTile(
+                GuardianTripTile(
+                  trip: trip,
                   selected: selected == trip,
-                  leading: const Icon(Icons.directions_bus),
-                  title: Text(trip['label']),
-                  subtitle: Text(trip['stop']),
                   onTap: busy
                       ? null
                       : () {
@@ -283,7 +288,7 @@ class _SchoolState extends State<SchoolHome> with WidgetsBindingObserver {
                     height: 300,
                     child: TripMap(
                       key: ValueKey(point['trip_id']),
-                      route: const [],
+                      route: point['coordinates'] ?? const [],
                       position: LatLng(point['latitude'], point['longitude']),
                     ),
                   ),
@@ -300,4 +305,30 @@ class _SchoolState extends State<SchoolHome> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+class GuardianTripTile extends StatelessWidget {
+  const GuardianTripTile({
+    super.key,
+    required this.trip,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Json trip;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    selected: selected,
+    leading: const Icon(Icons.directions_bus),
+    title: Text(trip['student_name'] ?? trip['label']),
+    subtitle: Text(
+      trip['student_name'] == null
+          ? trip['stop']
+          : "${trip['label']} · ${trip['stop']}",
+    ),
+    onTap: onTap,
+  );
 }

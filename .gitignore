@@ -12,3 +12,6 @@ node_modules/
 *.log
 test-results/
 playwright-report/
+
+# Generated local basemap archive and style assets
+/tiles/

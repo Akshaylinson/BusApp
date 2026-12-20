@@ -350,7 +350,37 @@ def school():
                 app.put(path + "/device", json={"token": "synthetic-school-device"})
             )
             (assignment,) = checked(app.get(path + "/trips"))
-            assert assignment["trip_id"] == u
+            assert assignment["trip_id"] == u and assignment["student_name"] == "Ravi"
+            checked(
+                b.post(
+                    "/school/students",
+                    json={"reference": "SYN-X", "display_name": "Devi"},
+                )
+            )
+            extra = checked(
+                b.post(
+                    "/school/assignments",
+                    json={
+                        "reference": "SYN-X",
+                        "guardian_id": str(uid("t4/guardian")),
+                        "service_id": str(uid("t4/service")),
+                        "occurrence_id": assignment["occurrence_id"],
+                    },
+                )
+            )["id"]
+            assert {x["student_name"] for x in checked(app.get(path + "/trips"))} == {
+                "Ravi",
+                "Devi",
+            }
+            saved = next(
+                x for x in checked(b.get("/school/assignments")) if x["id"] == extra
+            )
+            assert (
+                saved["student_name"] == "Devi" and saved["stop"] == assignment["stop"]
+            )
+            assert a.delete("/school/assignments/" + extra).status_code == 404
+            checked(b.delete("/school/assignments/" + extra))
+            assert checked(app.get(path + "/trips")) == [assignment]
             gps(other, u, 4)
             accepted(b, u, "fcm", 1)
             with connect(
@@ -362,7 +392,14 @@ def school():
                 + assignment["occurrence_id"],
                 additional_headers={"Authorization": "Bearer " + session},
             ) as socket:
-                assert json.loads(socket.recv(timeout=5))["trip_id"] == u
+                view = json.loads(socket.recv(timeout=5))
+                assert view["trip_id"] == u and "student_name" not in view
+                assert (
+                    view["coordinates"]
+                    == checked(b.get("/admin/routes/" + str(uid("t4/route"))))["shape"][
+                        "coordinates"
+                    ]
+                )
             checked(
                 b.put("/school/delivery", json={"notification_channel": "whatsapp"})
             )
@@ -407,6 +444,8 @@ def school():
         assert (
             status["stop"] == "Market Junction"
             and "students" not in status
+            and "student_name" not in status
+            and len(status["coordinates"]) >= 2
             and status["status"] == "LIVE"
         )
         with connect(

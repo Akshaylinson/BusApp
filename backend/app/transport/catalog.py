@@ -37,7 +37,7 @@ async def stops(user=Depends(admin)):
     async with transaction(user.tenant_id) as db:
         return await rows(
             db,
-            """SELECT id,name,name_ml,locality,ST_X(point) longitude,ST_Y(point) latitude
+            """SELECT id,reference,name,name_ml,locality,ST_X(point) longitude,ST_Y(point) latitude
             FROM stops WHERE NOT archived AND (tenant_id=:t OR (tenant_id IS NULL AND :public)) ORDER BY name""",
             t=user.tenant_id,
             public=user.sector == "PRIVATE_OPERATOR",

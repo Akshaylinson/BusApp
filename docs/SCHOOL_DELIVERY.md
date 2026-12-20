@@ -9,7 +9,7 @@ A school selects one active channel. The platform owns the Meta integration and 
 
 ## Upgrade an existing installation
 
-1. Schedule a quiet window with no active school trips. Back up PostgreSQL and verify the restore. Stop the previous application and workers before applying Alembic revisions through `012_gps_processing` (includes `011_school_channels`). The rollback procedure is to restore the previous backup and application together.
+1. Schedule a quiet window with no active school trips. Back up PostgreSQL and verify the restore. Stop the previous application and workers before applying Alembic revisions through `013_stop_references` (includes `011_school_channels`). The rollback procedure is to restore the previous backup and application together.
 2. Existing schools start in app mode with no paired devices. **School alerts cannot reach guardians until setup is complete.** The migration invalidates prior tracking grants, cancels outstanding school alerts and retires shared school chat state. It cannot infer a dedicated number from the old global setting. Fresh demo seeds configure Orchid with `demo-school` and Hillview with `demo-school4`. Reseeding preserves existing tenant choices.
 3. In the platform console, open the institution's **School delivery** controls. Record the school UUID. For WhatsApp, enter its unique Meta phone number ID, select WhatsApp and save. Keep the public ID reserved. A school admin can select a provisioned method under **Guardian alerts**. The server audits changes. Switching channels removes device registrations, cancels queued school alerts and invalidates existing links and chat state. Changing the number also clears chats, grants and pending school alerts. Re-pair guardians when returning to app delivery.
 4. Verify consent, assignments and provider setup before service resumes. Keep platform secrets in mounted files as described in [provider setup](PROVIDER_SETUP.md). One platform access token must be authorized for all managed numbers. The public number remains in `META_PUBLIC_PHONE_NUMBER_ID`. Check provider limits for each deployment. Dedicated routing alone does not establish independent quotas or guarantee peak delivery.
@@ -38,3 +38,17 @@ In the school console verify guardian consent, then choose **Pair device**. Priv
 - The shared WebSocket admission limit defaults to 1,000. Leases expire after 45 seconds without renewal. Benchmark the intended workload before raising the limit. A configured ceiling is not measured throughput.
 - GPS matching uses a 90 m base tolerance, twice reported accuracy when larger, and a stronger direction penalty from 0.8 m/s. Test noisy urban roads and missed stops before release. A late WhatsApp subscription can join an existing approach with a live estimate of 10–600 seconds, bounded by the remaining alert lifetime. A future ordinary approach still triggers when no event exists.
 - Driver uploads use 5 seconds within 300 m of an upcoming stop. Otherwise the server recommends 10 seconds above 2 m/s and 30 seconds at or below 2 m/s. Android defers native stream changes while backgrounded. A stationary heartbeat preserves freshness, and iOS can fall back to precise location if a reduced-accuracy fix exceeds 70 m. Test lock screen, battery, permission changes, connectivity loss and restart on physical devices. Battery warnings appear below 20% during trips.
+
+## School transport setup
+
+1. In the fleet console open **Import stops from CSV** next to the single-stop form. Download the header, fill a UTF-8 file or paste the rows, then preview. A valid example follows below.
+2. Fix any highlighted row and preview again. Import accepts up to 2,000 rows and 500,000 characters. A reference is unique within a school. Exact repeats are skipped. Reused references with different data or archived stops block the whole import. Manually entered stops without a reference remain separate.
+3. Choose **Inbound · Pickup** for trips to school and **Outbound · Drop-off** for trips home. See the [WhatsApp reminder drafts](SCHOOL_WHATSAPP_TEMPLATES.md).
+4. Open **Current assignments** to check the student, guardian, bus, route, departure, stop occurrence and dates. Confirm **Remove** to end that assignment. Siblings and other assignments stay in place.
+5. The paired app lists each child separately. Authorized tracking includes the assigned route line. Compile with a licensed `MAP_STYLE_URL` to display it.
+
+```csv
+reference,name,name_ml,locality,latitude,longitude
+S01,Market Junction,മാർക്കറ്റ് ജങ്ഷൻ,Kochi,10.013,76.284
+S02,Bridge,പാലം,Kochi,10.021,76.290
+```

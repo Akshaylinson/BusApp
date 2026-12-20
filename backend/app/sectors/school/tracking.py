@@ -27,6 +27,7 @@ COMMON = """
     JOIN guardians g ON g.id=a.guardian_id AND g.verified AND g.consent AND NOT g.paused
     JOIN trips tr ON tr.service_id=a.service_id AND tr.ended_at IS NULL
     JOIN tenants t ON t.id=tr.tenant_id AND t.enabled AND t.sector='SCHOOL'
+    JOIN routes r ON r.id=tr.route_id AND r.tenant_id=tr.tenant_id
     JOIN vehicles v ON v.id=tr.vehicle_id JOIN route_stops rs ON rs.id=a.occurrence_id JOIN stops s ON s.id=rs.stop_id
     WHERE (a.valid_from IS NULL OR a.valid_from<=tr.service_date) AND (a.valid_until IS NULL OR a.valid_until>=tr.service_date) AND NOT EXISTS(SELECT 1 FROM school_holidays h WHERE h.day=tr.service_date AND h.tenant_id=t.id)"""
 
@@ -108,7 +109,8 @@ async def projection(trip, session, tenant=None, occurrence=None, response=None)
             db,
             """SELECT tr.id AS trip_id,v.label,s.name AS stop,s.name_ml AS stop_ml,rs.id AS occurrence_id,
             tr.sequence AS version,tr.latitude,tr.longitude,tr.recorded_at AS last_updated_at,
-            tr.progress_m,tr.speed_mps,rs.distance_m,tr.matched"""
+            tr.progress_m,tr.speed_mps,rs.distance_m,tr.matched,
+            ST_AsGeoJSON(r.shape)::json AS geometry"""
             + (APP if tenant else ENTITLEMENT)
             + " AND k.session_hash=:key AND tr.id=:trip",
             key=key,
@@ -141,6 +143,7 @@ async def projection(trip, session, tenant=None, occurrence=None, response=None)
         } | {
             **visible_position(health, row.latitude, row.longitude),
             "status": health,
+            "coordinates": row.geometry["coordinates"] if row.geometry else [],
             "eta_seconds": eta_seconds(row.distance_m, row.progress_m, row.speed_mps)
             if row.matched and health == "LIVE" and row.distance_m > row.progress_m
             else None,

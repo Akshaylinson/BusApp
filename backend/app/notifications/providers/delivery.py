@@ -24,11 +24,15 @@ class DeliveryError(Exception):
         self.invalid_token = invalid_token
 
 
-def arrival(row, language, stop, ttl):
+def minutes_until_stop(row):
     seconds = max(
         0, (row.distance_m - row.progress_m) / max(3, min(row.speed_mps or 7, 22))
     )
-    minutes = max(1, math.ceil(seconds / 60))
+    return max(1, math.ceil(seconds / 60))
+
+
+def arrival(row, language, stop, ttl):
+    minutes = minutes_until_stop(row)
     title = row.label
     body = (
         f"{stop} · ഏകദേശം {minutes} മിനിറ്റ്"
@@ -152,6 +156,20 @@ def send(row, target, ttl):
         "META_SCHOOL_TEMPLATE" if channel == "school" else "META_PUBLIC_TEMPLATE",
         "demo_arrival",
     )
+    params = [row.label, payload["notification"]["body"]]
+    if channel == "school":
+        # Legacy live deployments can keep their approved two-parameter template.
+        kind = {"inbound": "pickup", "outbound": "dropoff"}[row.direction]
+        name = os.getenv(f"META_SCHOOL_{kind.upper()}_TEMPLATE")
+        if name or settings.whatsapp == "fake":
+            template = name or f"school_{kind}_reminder"
+            minutes = minutes_until_stop(row)
+            duration = (
+                f"{minutes} മിനിറ്റിൽ"
+                if language == "ml"
+                else f"{minutes} minute" + ("s" if minutes != 1 else "")
+            )
+            params = [row.label, stop, duration]
     message = {
         "type": "template",
         "template": {
@@ -160,10 +178,7 @@ def send(row, target, ttl):
             "components": [
                 {
                     "type": "body",
-                    "parameters": [
-                        {"type": "text", "text": row.label},
-                        {"type": "text", "text": payload["notification"]["body"]},
-                    ],
+                    "parameters": [{"type": "text", "text": value} for value in params],
                 }
             ],
         },

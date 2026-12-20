@@ -17,6 +17,14 @@ trap finish EXIT
 docker compose up -d --build --wait --wait-timeout 240
 origin="http://$(docker compose port gateway 80)"
 curl --fail --silent "$origin/health/ready"
+if [[ -s tiles/kerala.pmtiles && -s tiles/assets/styles/light/style.json ]]; then
+    for resource in styles/light/style.json fonts/Noto%20Sans%20Regular/0-255.pbf sprites/v4/light.json sprites/v4/light.png \
+        kerala/14/11604/7618.mvt kerala/14/11660/7710.mvt kerala/14/11694/7803.mvt; do
+        size=$(curl -fsS -o /dev/null -w "%{size_download}" "$origin/tiles/$resource")
+        test "$size" -gt 0
+    done
+    echo "Verified local Kerala map assets and northern, central and southern tiles."
+fi
 docker compose exec -T api python -c 'import json; from app.main import app; print(json.dumps(app.openapi(),indent=2))' | diff -q packages/contracts/openapi.json -
 docker compose run --rm --no-deps api pytest -q
 docker compose run --rm --no-deps api python -m tests.scenario_schedule

@@ -220,3 +220,35 @@ def test_staff_and_session_rls(client):
             assert db.execute(text("SELECT 1 FROM staff WHERE login='driver2'")).first()
     finally:
         engine.dispose()
+
+
+def test_school_stop_import(client):
+    path = "/school/stops/import/"
+    a, b = sign_in(client, "admin3"), sign_in(client, "admin4")
+    header = "reference,name,name_ml,locality,latitude,longitude\n"
+    data = 'S1,"Bridge, West",പാലം,Kochi,10.04,76.25\nS2,Park,പാർക്ക്,Kochi,10,76'
+
+    def send(step, content, who=a):
+        return client.post(
+            path + step, headers=who, json={"csv_text": header + content}
+        )
+
+    assert send("preview", data, sign_in(client, "admin1")).status_code == 403
+    bad = data + "\nS1,Duplicate,പാലം,Kochi,10,76\nS3,Bad,പാലം,Kochi,91,76"
+    assert [e["row"] for e in send("preview", bad).json()["errors"]] == [4, 5]
+    assert send("commit", bad).status_code == 422
+    assert send("preview", data).json() == {"valid": 2, "errors": [], "unchanged": 0}
+    assert send("commit", data).json()["imported"] == 2
+    assert send("commit", data).json() == {"imported": 0, "unchanged": 2}
+    assert send("commit", data.replace("10.04", "10.01")).status_code == 422
+
+    def imported(h):
+        return [
+            s
+            for s in client.get("/admin/stops", headers=h).json()
+            if s.get("reference") == "S1"
+        ]
+
+    assert not imported(b)
+    assert imported(a)[0]["latitude"] == 10.04
+    assert send("preview", data, b).json()["valid"] == 2

@@ -1,4 +1,18 @@
 :80 {
+    handle_path /tiles/* {
+        header Access-Control-Allow-Origin "*"
+        header Cache-Control "public, max-age=3600"
+        @vector path_regexp ^/kerala/[0-9]+/[0-9]+/[0-9]+\.mvt$
+        handle @vector {
+            reverse_proxy tiles:8080
+        }
+        @assets path /styles/light/style.json /fonts/* /sprites/*
+        handle @assets {
+            root * /maps/assets
+            file_server
+        }
+        respond 404
+    }
     @backend path /api/* /ws/* /health/* /docs /docs/* /openapi.json /.well-known/* /webhooks/*
     handle @backend {
         reverse_proxy api:8000

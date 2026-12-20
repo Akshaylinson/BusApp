@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from datetime import date
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from sqlalchemy import text
 
 from app.audit.records import record
 from app.core.db import one, rows, transaction
+from app.transport.catalog import Stop
 
 from .guardians import school
 
@@ -37,6 +39,110 @@ class Assignment(BaseModel):
 
 class Upload(BaseModel):
     csv_text: str = Field(min_length=1, max_length=500_000)
+
+
+class ImportedStop(Stop):
+    reference: str = Field(min_length=1, max_length=64)
+
+
+async def stop_rows(db, tenant, body):
+    reader = csv.DictReader(io.StringIO(body.csv_text.lstrip("\ufeff")), strict=True)
+    columns = ("reference", "name", "name_ml", "locality", "latitude", "longitude")
+    seen = set()
+    candidates = []
+    errors = []
+    try:
+        header = [field.strip() for field in reader.fieldnames or []]
+        if sorted(header) != sorted(columns):
+            raise HTTPException(422, "Expected columns " + ",".join(columns))
+        reader.fieldnames = header
+        for row in reader:
+            if len(candidates) + len(errors) >= 2000:
+                raise HTTPException(413, "Use at most 2000 stops per import")
+            try:
+                if None in row:
+                    raise ValueError("Extra column")
+                stop = ImportedStop.model_validate(
+                    {k: (v or "").strip() for k, v in row.items()}
+                )
+                if stop.reference in seen:
+                    raise ValueError("Duplicate reference")
+                seen.add(stop.reference)
+                candidates.append((reader.line_num, stop))
+            except ValidationError as exc:
+                errors.append(
+                    {
+                        "row": reader.line_num,
+                        "message": "Invalid "
+                        + ", ".join(str(e["loc"][0]) for e in exc.errors()),
+                    }
+                )
+            except ValueError as exc:
+                errors.append({"row": reader.line_num, "message": str(exc)})
+    except csv.Error:
+        raise HTTPException(422, "Malformed CSV") from None
+    if not candidates and not errors:
+        raise HTTPException(422, "Include at least one stop")
+    existing = await rows(
+        db,
+        """SELECT reference,name,name_ml,locality,ST_Y(point) latitude,ST_X(point) longitude,archived
+        FROM stops WHERE tenant_id=:tenant AND reference=ANY(CAST(:refs AS varchar[]))""",
+        tenant=tenant,
+        refs=list(seen),
+    )
+    by_ref = {r.reference: r for r in existing}
+    valid = []
+    unchanged = 0
+    for line, stop in candidates:
+        old = by_ref.get(stop.reference)
+        if not old:
+            valid.append(stop)
+        elif not old.archived and all(
+            old[k] == v for k, v in stop.model_dump(exclude={"aliases"}).items()
+        ):
+            unchanged += 1
+        else:
+            errors.append(
+                {
+                    "row": line,
+                    "message": "Reference already used by a different or archived stop",
+                }
+            )
+    return valid, unchanged, errors
+
+
+@router.post("/stops/import/preview")
+async def preview_stops(body: Upload, user=Depends(school)):
+    async with transaction(user.tenant_id) as db:
+        valid, unchanged, errors = await stop_rows(db, user.tenant_id, body)
+        return {"valid": len(valid), "unchanged": unchanged, "errors": errors}
+
+
+@router.post("/stops/import/commit")
+async def import_stops(body: Upload, user=Depends(school)):
+    async with transaction(user.tenant_id) as db:
+        valid, unchanged, errors = await stop_rows(db, user.tenant_id, body)
+        if errors:
+            raise HTTPException(422, "Correct all preview errors before import")
+        if valid:
+            inserted = await rows(
+                db,
+                """
+                INSERT INTO stops(tenant_id,reference,name,name_ml,locality,point)
+                SELECT :tenant,reference,name,name_ml,locality,ST_SetSRID(ST_Point(longitude,latitude),4326)
+                FROM jsonb_to_recordset(CAST(:items AS jsonb)) AS incoming(
+                    reference text,name text,name_ml text,locality text,latitude float8,longitude float8)
+                ORDER BY reference
+                ON CONFLICT(tenant_id,reference) DO NOTHING
+                RETURNING id
+            """,
+                tenant=user.tenant_id,
+                items=json.dumps([s.model_dump(exclude={"aliases"}) for s in valid]),
+            )
+            if len(inserted) != len(valid):
+                raise HTTPException(409, "Stops changed during import. Preview again.")
+            await record(db, user, "stops.imported", user.tenant_id)
+    return {"imported": len(valid), "unchanged": unchanged}
 
 
 class Holiday(BaseModel):
@@ -155,7 +261,13 @@ async def assignments(user=Depends(school)):
     async with transaction(user.tenant_id) as db:
         return await rows(
             db,
-            "SELECT id,student_ref,guardian_id,service_id,occurrence_id,valid_from,valid_until FROM school_assignments ORDER BY student_ref",
+            """SELECT a.id,a.student_ref,a.guardian_id,a.service_id,a.occurrence_id,a.valid_from,a.valid_until,
+            st.display_name AS student_name,g.contact,r.name AS route,v.label,sv.departure,s.name AS stop,s.name_ml AS stop_ml,rs.sequence
+            FROM school_assignments a JOIN students st ON st.tenant_id=a.tenant_id AND st.reference=a.student_ref
+            JOIN guardians g ON g.id=a.guardian_id JOIN services sv ON sv.id=a.service_id
+            JOIN vehicles v ON v.id=sv.vehicle_id JOIN routes r ON r.id=a.route_id
+            JOIN route_stops rs ON rs.id=a.occurrence_id JOIN stops s ON s.id=rs.stop_id
+            ORDER BY st.display_name,a.student_ref,sv.departure,rs.sequence""",
         )
 
 

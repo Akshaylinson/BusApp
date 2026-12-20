@@ -52,10 +52,16 @@ class Settings:
                 "Live FCM requires FCM_PROJECT_ID, ADC and a mounted device encryption key"
             )
         if self.whatsapp == "live":
+            school_templates = (
+                "META_SCHOOL_PICKUP_TEMPLATE",
+                "META_SCHOOL_DROPOFF_TEMPLATE",
+            )
+            if not any(os.getenv(k) for k in school_templates):
+                school_templates = ("META_SCHOOL_TEMPLATE",)
             required = (
                 "META_GRAPH_API_VERSION",
                 "META_PUBLIC_PHONE_NUMBER_ID",
-                "META_SCHOOL_TEMPLATE",
+                *school_templates,
                 "META_PUBLIC_TEMPLATE",
             )
             if not all(os.getenv(k) for k in required) or not all(

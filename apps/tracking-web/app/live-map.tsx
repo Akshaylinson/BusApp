@@ -28,6 +28,11 @@ export default function LiveMap({
     import("maplibre-gl")
       .then((gl) => {
         if (!active || !node.current) return;
+        // Emit a same-origin worker asset with the correct Next.js base path.
+        gl.setWorkerUrl(
+          new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url)
+            .href,
+        );
         const points = JSON.parse(shape) as [number, number][],
           bounds = new gl.LngLatBounds();
         points.forEach((p) => bounds.extend(p));

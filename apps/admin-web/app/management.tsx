@@ -407,6 +407,149 @@ function StopForm({ target, write, run, lang }: Action & { target: string }) {
     </details>
   );
 }
+const stopColumns = "reference,name,name_ml,locality,latitude,longitude";
+type StopPreview = {
+  valid: number;
+  unchanged: number;
+  errors: { row: number; message: string }[];
+};
+
+function StopImport({
+  lang,
+  token,
+  busy,
+  run,
+}: Props & {
+  busy: boolean;
+  run: ReturnType<typeof useManage>["run"];
+}) {
+  const t = (en: string, ml: string) => (lang === "en" ? en : ml);
+  const [csv, setCsv] = useState("");
+  const [preview, setPreview] = useState<StopPreview>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  function edit(value: string) {
+    setCsv(value);
+    setPreview(undefined);
+    setError("");
+  }
+  const post = (step: string) => ({
+    path: "/school/stops/import/" + step,
+    options: {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token },
+      body: JSON.stringify({ csv_text: csv }),
+    },
+  });
+  return (
+    <details>
+      <summary>
+        {t("Import stops from CSV", "CSV ഫയലിൽ നിന്ന് സ്റ്റോപ്പുകൾ ചേർക്കുക")}
+      </summary>
+      <div className="login">
+        <p>
+          {t(
+            "Use a unique reference for each stop. Existing stops will not be overwritten.",
+            "ഓരോ സ്റ്റോപ്പിനും വ്യത്യസ്ത കോഡ് നൽകുക. നിലവിലെ സ്റ്റോപ്പുകൾ മാറ്റില്ല.",
+          )}
+        </p>
+        <a
+          download="school-stops.csv"
+          href={
+            "data:text/csv;charset=utf-8," +
+            encodeURIComponent(stopColumns + "\r\n")
+          }
+        >
+          {t("Download CSV template", "CSV മാതൃക ഡൗൺലോഡ് ചെയ്യുക")}
+        </a>
+        <label className="field">
+          {t("Choose stops file", "സ്റ്റോപ്പുകളുടെ ഫയൽ തിരഞ്ഞെടുക്കുക")}
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            disabled={loading || busy}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              edit("");
+              setLoading(true);
+              try {
+                if (file.size > 2000000)
+                  throw new Error(t("File too large", "ഫയൽ വളരെ വലുതാണ്"));
+                edit(await file.text());
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setLoading(false);
+              }
+            }}
+          />
+        </label>
+        <label className="field">
+          {t("Stop CSV", "സ്റ്റോപ്പുകളുടെ CSV")}
+          <textarea
+            rows={6}
+            value={csv}
+            placeholder={stopColumns}
+            disabled={loading || busy}
+            onChange={(e) => edit(e.target.value)}
+          />
+        </label>
+        <button
+          className="secondary"
+          disabled={!csv.trim() || busy || loading}
+          onClick={async () => {
+            setLoading(true);
+            setPreview(undefined);
+            setError("");
+            try {
+              const { path, options } = post("preview");
+              setPreview(await api<StopPreview>(path, options));
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setLoading(false);
+            }
+          }}
+        >
+          {t("Preview stops", "സ്റ്റോപ്പുകൾ പരിശോധിക്കുക")}
+        </button>
+        {error && <p role="alert">{error}</p>}
+        {preview && (
+          <div role="status">
+            {preview.valid} {t("new", "പുതിയത്")} · {preview.unchanged}{" "}
+            {t("unchanged", "മാറ്റമില്ലാത്തവ")}
+            {preview.errors.map((e) => (
+              <div key={e.row}>
+                {t("Row", "വരി")} {e.row} · {e.message}
+              </div>
+            ))}
+          </div>
+        )}
+        <button
+          className="action"
+          disabled={
+            loading || busy || !preview?.valid || !!preview.errors.length
+          }
+          onClick={() => {
+            const { path, options } = post("commit");
+            run(
+              async () => {
+                await api(path, options);
+                edit("");
+              },
+              t("Stops imported", "സ്റ്റോപ്പുകൾ ചേർത്തു"),
+            );
+          }}
+        >
+          {t("Import stops", "സ്റ്റോപ്പുകൾ ചേർക്കുക")}
+        </button>
+      </div>
+    </details>
+  );
+}
+
 export function Network({
   token,
   lang,
@@ -588,6 +731,7 @@ export function Network({
           </button>
         </form>
       </details>
+      {school && <StopImport token={token} lang={lang} busy={busy} run={run} />}
       {school && (
         <StopForm target="/admin/stops" write={write} run={run} lang={lang} />
       )}
@@ -653,8 +797,16 @@ export function Network({
               value={direction}
               onChange={(e) => setDirection(e.target.value)}
             >
-              <option>outbound</option>
-              <option>inbound</option>
+              <option value="outbound">
+                {school
+                  ? t("Outbound · Drop-off", "സ്കൂളിൽ നിന്ന് · ഇറക്കാൻ")
+                  : "outbound"}
+              </option>
+              <option value="inbound">
+                {school
+                  ? t("Inbound · Pickup", "സ്കൂളിലേക്ക് · കയറ്റാൻ")
+                  : "inbound"}
+              </option>
             </select>
           </label>
           <label className="field">
@@ -835,6 +987,21 @@ export function Network({
     </section>
   );
 }
+type SchoolAssignment = {
+  id: string;
+  student_name: string;
+  student_ref: string;
+  contact: string;
+  route: string;
+  label: string;
+  departure: string;
+  stop: string;
+  stop_ml: string;
+  sequence: number;
+  valid_from: string | null;
+  valid_until: string | null;
+};
+
 export function School({ token, lang }: Props) {
   const t = (a: string, b: string) => (lang === "en" ? a : b),
     { version, headers, run, write, notice, busy, setNotice } =
@@ -847,6 +1014,7 @@ export function School({ token, lang }: Props) {
       .then(setDelivery)
       .catch((e) => setNotice(e.message));
   }, [token, version]);
+  const [assignments, setAssignments] = useState<SchoolAssignment[]>([]);
   const [students, setStudents] = useState<Item[]>([]),
     [guardians, setGuardians] = useState<Item[]>([]),
     [services, setServices] = useState<Item[]>([]),
@@ -855,17 +1023,26 @@ export function School({ token, lang }: Props) {
     [preview, setPreview] = useState(false),
     [service, setService] = useState("");
   useEffect(() => {
-    Promise.all(
-      ["/school/students", "/school/guardians", "/admin/services"].map((p) =>
-        api<Item[]>(p, { headers }),
-      ),
-    )
-      .then(([s, g, v]) => {
+    let active = true;
+    Promise.all([
+      api<Item[]>("/school/students", { headers }),
+      api<Item[]>("/school/guardians", { headers }),
+      api<Item[]>("/admin/services", { headers }),
+      api<SchoolAssignment[]>("/school/assignments", { headers }),
+    ])
+      .then(([s, g, v, existing]) => {
+        if (!active) return;
+        setAssignments(existing);
         setStudents(s);
         setGuardians(g);
         setServices(v);
       })
-      .catch((e) => setNotice(e.message));
+      .catch((e) => {
+        if (active) setNotice(e.message);
+      });
+    return () => {
+      active = false;
+    };
   }, [token, version]);
   useEffect(() => {
     let active = true;
@@ -1152,6 +1329,77 @@ export function School({ token, lang }: Props) {
             {t("Save assignment", "സേവ് ചെയ്യുക")}
           </button>
         </form>
+      </details>
+      <details>
+        <summary>
+          {t("Current assignments", "യാത്രാ ക്രമീകരണങ്ങൾ")} (
+          {assignments.length})
+        </summary>
+        {!assignments.length && (
+          <p>{t("No assignments yet.", "ഇതുവരെ ആരെയും ചേർത്തിട്ടില്ല.")}</p>
+        )}
+        {assignments.map((a) => {
+          const stop = lang === "ml" ? a.stop_ml || a.stop : a.stop;
+          const service = [a.label, a.route, a.departure.slice(0, 5)].join(
+            " · ",
+          );
+          return (
+            <div className="table-row" key={a.id}>
+              <div>
+                <b>
+                  {a.student_name} ({a.student_ref})
+                </b>{" "}
+                · {a.contact}
+                <div>{service}</div>
+                <div>
+                  #{a.sequence} · {stop}
+                </div>
+                {(a.valid_from || a.valid_until) && (
+                  <small>
+                    {a.valid_from ?? "…"} – {a.valid_until ?? "…"}
+                  </small>
+                )}
+              </div>
+              <button
+                disabled={busy}
+                className="secondary"
+                aria-label={
+                  t("Remove assignment for ", "യാത്ര ഒഴിവാക്കുക · ") +
+                  a.student_name +
+                  " · " +
+                  stop
+                }
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      [
+                        t(
+                          "Remove this assignment? Tracking access for this assignment will end.",
+                          "ഈ യാത്ര ഒഴിവാക്കണോ? ഇതുമായി ബന്ധപ്പെട്ട ട്രാക്കിങ് അവസാനിക്കും.",
+                        ),
+                        a.student_name +
+                          " (" +
+                          a.student_ref +
+                          ") · " +
+                          a.contact,
+                        service,
+                        "#" + a.sequence + " · " + stop,
+                      ].join("\n"),
+                    )
+                  )
+                    return;
+                  run(
+                    () =>
+                      write("/school/assignments/" + a.id, undefined, "DELETE"),
+                    t("Assignment removed", "യാത്ര ഒഴിവാക്കി"),
+                  );
+                }}
+              >
+                {t("Remove", "ഒഴിവാക്കുക")}
+              </button>
+            </div>
+          );
+        })}
       </details>
       <details>
         <summary>{t("School holiday", "സ്കൂൾ അവധി")}</summary>

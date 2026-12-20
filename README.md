@@ -21,6 +21,8 @@ Open the [passenger board](http://localhost:8080), [fleet console](http://localh
 
 The platform administrator login is `platform`. All demo accounts use the password `local-transit`. Startup runs migrations and idempotently seeds these institutions. The database and broker stay on the Compose network. Only the gateway binds to the host loopback interface. Docker starts the server components. Mobile apps run separately.
 
+For self-hosted road maps, follow the [Kerala map setup](docs/LOCAL_MAPS.md) before building the passenger and school apps.
+
 ## Exercise the transport flow
 
 ```bash

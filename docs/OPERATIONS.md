@@ -27,7 +27,7 @@ The scheduler prunes expired one-time journeys after five days, expired tracking
 
 ## GPS processing and recovery
 
-Upgrade the API and workers together. Back up the database and apply Alembic through `012_gps_processing` before accepting uploads. Compose runs the migration and starts `gps-worker` with the backend image. Verify `docker compose ps gps-worker` and inspect `docker compose logs --tail=100 gps-worker`. API readiness alone does not verify ETA processing.
+Upgrade the API and workers together. Back up the database and apply Alembic through `013_stop_references` before accepting uploads. Compose runs the migration and starts `gps-worker` with the backend image. Verify `docker compose ps gps-worker` and inspect `docker compose logs --tail=100 gps-worker`. API readiness alone does not verify ETA processing.
 
 The API publishes raw updates to `trip:{trip_id}` and sets `vehicle:{vehicle_id}:location` to expire at the fix timestamp plus the offline age. The driver sees the sampling interval immediately. A pending match has unknown confidence. The worker publishes again after processing. Delivery waits for the current fix and rechecks eligibility and expiry.
 

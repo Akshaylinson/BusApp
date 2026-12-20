@@ -195,12 +195,13 @@ async def active(tenant: UUID, key=Depends(bearer)):
             raise HTTPException(403, "Pair again")
         return await rows(
             db,
-            """SELECT DISTINCT tr.id AS trip_id,v.label,s.name AS stop,a.occurrence_id
-            FROM school_assignments a JOIN trips tr ON tr.service_id=a.service_id AND tr.ended_at IS NULL
+            """SELECT a.id AS assignment_id,st.display_name AS student_name,tr.id AS trip_id,v.label,s.name AS stop,a.occurrence_id
+            FROM school_assignments a JOIN students st ON st.tenant_id=a.tenant_id AND st.reference=a.student_ref
+            JOIN trips tr ON tr.service_id=a.service_id AND tr.ended_at IS NULL
             JOIN vehicles v ON v.id=tr.vehicle_id JOIN route_stops rs ON rs.id=a.occurrence_id JOIN stops s ON s.id=rs.stop_id
             WHERE a.guardian_id=:id AND (a.valid_from IS NULL OR a.valid_from<=tr.service_date)
             AND (a.valid_until IS NULL OR a.valid_until>=tr.service_date)
             AND NOT EXISTS(SELECT 1 FROM school_holidays h WHERE h.day=tr.service_date AND h.tenant_id=a.tenant_id)
-            ORDER BY v.label,s.name""",
+            ORDER BY st.display_name,v.label,s.name,a.id""",
             id=guardian.guardian_id,
         )

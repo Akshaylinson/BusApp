@@ -124,8 +124,8 @@ def deliver(tenant, job):
             db.execute(
                 text("""SELECT o.*,tr.ended_at,tr.recorded_at,tr.matched,tr.progress_m,
             EXISTS(SELECT 1 FROM gps_pending gp WHERE gp.trip_id=tr.id AND gp.sequence=tr.sequence) AS processing,
-            rs.distance_m,s.name,s.name_ml,tr.speed_mps,v.label,v.public_ref,tr.id AS trip_id,e.occurrence_id,tr.service_id,t.enabled,t.whatsapp_phone_number_id FROM outbox o
-            JOIN stop_events e ON e.id=o.event_id JOIN trips tr ON tr.id=e.trip_id
+            r.direction,rs.distance_m,s.name,s.name_ml,tr.speed_mps,v.label,v.public_ref,tr.id AS trip_id,e.occurrence_id,tr.service_id,t.enabled,t.whatsapp_phone_number_id FROM outbox o
+            JOIN stop_events e ON e.id=o.event_id JOIN trips tr ON tr.id=e.trip_id JOIN routes r ON r.id=tr.route_id
             JOIN route_stops rs ON rs.id=e.occurrence_id JOIN stops s ON s.id=rs.stop_id JOIN vehicles v ON v.id=tr.vehicle_id JOIN tenants t ON t.id=o.tenant_id
             WHERE o.id=:job AND o.status='leased' FOR UPDATE OF o"""),
                 {"job": job},

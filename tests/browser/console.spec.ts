@@ -142,3 +142,56 @@ test("operator can preview a route revision and import a verified line", async (
   ).toBeVisible();
   await expect(points).toHaveValue(JSON.stringify(imported));
 });
+
+test("school admin can preview stop files and cancel assignment removal", async ({
+  page,
+}) => {
+  await page.goto("/admin");
+  await page.getByLabel("Login", { exact: true }).fill("admin3");
+  await page.getByLabel("Password").fill("local-transit");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: "Current assignments" })
+    .click();
+  const remove = page
+    .getByRole("button", { name: /Remove assignment for Asha/ })
+    .first();
+  await expect(remove).toBeVisible();
+  const confirmation = page.waitForEvent("dialog");
+  const click = remove.click();
+  const dialog = await confirmation;
+  const prompt = dialog.message();
+  await dialog.dismiss();
+  await click;
+  expect(prompt).toContain("SYN-001");
+  await expect(remove).toBeVisible();
+
+  await page
+    .locator("summary")
+    .filter({ hasText: "Import stops from CSV" })
+    .click();
+  const text =
+    "reference,name,name_ml,locality,latitude,longitude\nUI-A,Bridge,പാലം,Kochi,10,76";
+  await page
+    .getByLabel("Choose stops file")
+    .setInputFiles({
+      name: "stops.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(text),
+    });
+  const preview = page.getByRole("button", { name: "Preview stops" });
+  const commit = page.getByRole("button", {
+    name: "Import stops",
+    exact: true,
+  });
+  await preview.click();
+  await expect(commit).toBeEnabled();
+  await page
+    .getByRole("textbox", { name: "Stop CSV" })
+    .fill(text + "\nUI-A,Park,പാർക്ക്,Kochi,10,76");
+  await expect(commit).toBeDisabled();
+  await preview.click();
+  await expect(page.getByText(/Row 3 · Duplicate reference/)).toBeVisible();
+  await expect(commit).toBeDisabled();
+});

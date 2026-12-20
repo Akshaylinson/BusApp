@@ -16,6 +16,8 @@ x-backend: &backend
     IOS_BUNDLE_ID: ${IOS_BUNDLE_ID:-in.codeless.transit.passenger}
     ANDROID_STORE_URL: ${ANDROID_STORE_URL:-}
     IOS_STORE_URL: ${IOS_STORE_URL:-}
+    META_SCHOOL_PICKUP_TEMPLATE: ${META_SCHOOL_PICKUP_TEMPLATE:-}
+    META_SCHOOL_DROPOFF_TEMPLATE: ${META_SCHOOL_DROPOFF_TEMPLATE:-}
     META_PUBLIC_DISPLAY_NUMBER: ${META_PUBLIC_DISPLAY_NUMBER:-}
     MAP_STYLE_URL: ${MAP_STYLE_URL:-}
     WEBSOCKET_CONNECTION_LIMIT: ${WEBSOCKET_CONNECTION_LIMIT:-1000}
@@ -133,12 +135,20 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+  tiles:
+    image: ghcr.io/protomaps/go-pmtiles@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3
+    volumes: [./tiles:/tiles:ro]
+    command: ["serve", "/tiles", "--port", "8080"]
+    restart: unless-stopped
   gateway:
     image: caddy:2.10.2-alpine
     restart: unless-stopped
     ports: ["${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"]
-    volumes: [./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro]
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tiles:/maps:ro
     depends_on:
+      tiles: {condition: service_started}
       admin-web: {condition: service_healthy}
       tracking-web: {condition: service_healthy}
   monitoring:

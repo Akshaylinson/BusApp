@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Lang } from "@transit/web-ui/client";
+import { api, type Lang } from "@transit/web-ui/client";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 type Point = [number, number];
 type Stop = {
@@ -9,6 +10,88 @@ type Stop = {
   longitude?: number;
   latitude?: number;
 };
+
+function RouteBasemap({ line, stops }: { line: Point[]; stops: Stop[] }) {
+  const node = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState("");
+  const [ready, setReady] = useState(false);
+  // Form changes can recreate the stops array without changing its geometry.
+  const positions = JSON.stringify(stops.map((s) => [s.longitude, s.latitude]));
+  useEffect(() => {
+    api<{ map_style: string }>("/public/links")
+      .then((links) => setStyle(links.map_style))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!style) return;
+    let active = true;
+    let map: import("maplibre-gl").Map | undefined;
+    setReady(false);
+    import("maplibre-gl")
+      .then((gl) => {
+        if (!active || !node.current) return;
+        // Emit a same-origin worker asset with the correct Next.js base path.
+        gl.setWorkerUrl(
+          new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url)
+            .href,
+        );
+        const bounds = new gl.LngLatBounds();
+        line.forEach((p) => bounds.extend(p));
+        const points: Point[] = JSON.parse(positions);
+        points.forEach(([x, y]) => {
+          if (x != null && y != null) bounds.extend([x, y]);
+        });
+        const m = new gl.Map({
+          container: node.current,
+          style,
+          bounds,
+          fitBoundsOptions: { padding: 38, maxZoom: 16 },
+          scrollZoom: false,
+        });
+        map = m;
+        m.on("load", () => {
+          if (!active) return;
+          m.addSource("draft", {
+            type: "geojson",
+            data: { type: "LineString", coordinates: line },
+          });
+          m.addLayer({
+            id: "draft-line",
+            type: "line",
+            source: "draft",
+            paint: { "line-color": "#156451", "line-width": 5 },
+          });
+          points.forEach(([x, y], i) => {
+            if (x == null || y == null) return;
+            const dot = document.createElement("span");
+            dot.textContent = String(i + 1);
+            dot.style.cssText =
+              "background:#193d36;color:white;border:2px solid white;border-radius:50%;padding:3px;min-width:24px;text-align:center;font-weight:700";
+            new gl.Marker({ element: dot }).setLngLat([x, y]).addTo(m);
+          });
+          setReady(true);
+        });
+      })
+      .catch(() => {
+        if (active) setReady(false);
+      });
+    return () => {
+      active = false;
+      map?.remove();
+    };
+  }, [style, line, positions]);
+  return (
+    <div
+      ref={node}
+      aria-hidden="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        visibility: ready ? "visible" : "hidden",
+      }}
+    />
+  );
+}
 
 export function readLine(value: unknown): Point[] | null {
   if (value && typeof value === "object" && "type" in value) {
@@ -180,17 +263,22 @@ export default function RouteGeometry({
       </label>
       {line && (
         <figure style={{ margin: 0 }}>
-          <canvas
-            ref={canvas}
-            width={640}
-            height={240}
+          <div
             role="img"
             aria-label={t(
               "Route geometry and ordered stops",
               "റൂട്ടും ക്രമത്തിലുള്ള സ്റ്റോപ്പുകളും",
             )}
-            style={{ display: "block", width: "100%", height: "auto" }}
-          />
+            style={{ position: "relative" }}
+          >
+            <canvas
+              ref={canvas}
+              width={640}
+              height={240}
+              style={{ display: "block", width: "100%", height: "auto" }}
+            />
+            <RouteBasemap line={line} stops={stops} />
+          </div>
           <figcaption>
             {line.length} {t("road points", "റോഡ് പോയിന്റുകൾ")} · {stops.length}{" "}
             {t("stop occurrences", "സ്റ്റോപ്പുകൾ")}
