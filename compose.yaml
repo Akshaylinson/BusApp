@@ -28,15 +28,15 @@ x-backend: &backend
   depends_on: &ready
     seed: {condition: service_completed_successfully}
     redis: {condition: service_healthy}
-  restart: unless-stopped
+  restart: "no"
 x-web: &web
-  restart: unless-stopped
+  restart: "no"
   depends_on:
     api: {condition: service_healthy}
 services:
   postgres:
     image: postgis/postgis:16-3.5
-    restart: unless-stopped
+    restart: "no"
     environment:
       POSTGRES_DB: transit
       POSTGRES_PASSWORD: local-owner
@@ -51,7 +51,7 @@ services:
   redis:
     image: redis:7.4.7-alpine
     command: ["redis-server","--appendonly","yes"]
-    restart: unless-stopped
+    restart: "no"
     volumes: [redisdata:/data]
     healthcheck:
       test: ["CMD","redis-cli","ping"]
@@ -139,10 +139,10 @@ services:
     image: ghcr.io/protomaps/go-pmtiles@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3
     volumes: [./tiles:/tiles:ro]
     command: ["serve", "/tiles", "--port", "8080"]
-    restart: unless-stopped
+    restart: "no"
   gateway:
     image: caddy:2.10.2-alpine
-    restart: unless-stopped
+    restart: "no"
     ports: ["${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"]
     volumes:
       - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
